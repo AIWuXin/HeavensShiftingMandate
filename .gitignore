@@ -1,0 +1,8 @@
+/out/
+/build/
+/dist/
+/.vs/
+/CMakeUserPresets.json
+/node_modules/
+*.user
+

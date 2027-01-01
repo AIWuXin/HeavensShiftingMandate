@@ -1,0 +1,36 @@
+#include <windows.h>
+1 ICON "mandate.ico"
+101 RCDATA "art.png"
+102 RCDATA "surface.png"
+103 RCDATA "settlements.png"
+104 RCDATA "cycle.pcm"
+105 RCDATA "charge.pcm"
+106 RCDATA "origin.png"
+107 RCDATA "capital.png"
+108 RCDATA "dusk.png"
+109 RCDATA "archive.png"
+110 RCDATA "silk.pcm"
+111 RCDATA "orbit.pcm"
+1 VERSIONINFO
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "Heaven's Shifting Mandate\0"
+      VALUE "FileVersion", "0.1.0\0"
+      VALUE "ProductName", "Heaven's Shifting Mandate\0"
+      VALUE "InternalName", "HeavensShiftingMandate\0"
+      VALUE "OriginalFilename", "HeavensShiftingMandate.exe\0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409,1200
+  END
+END
+

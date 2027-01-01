@@ -1,0 +1,19 @@
+[
+  {
+    "id": "HundredRealms",
+    "name": "百邦初兴",
+    "era": 4,
+    "year": 200,
+    "season": "春",
+    "tide": 20,
+    "phase": "平缓期 · 早期",
+    "mana": "稀薄",
+    "settlements": "地广人稀",
+    "relics": "多已沉寂",
+    "description": [
+      "诸邦沿河而兴，少数王国已据沃土。",
+      "群山之外，仍是连绵的荒野。"
+    ],
+    "baseDifficulty": 50
+  }
+]
