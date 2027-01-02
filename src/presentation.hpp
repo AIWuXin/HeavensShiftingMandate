@@ -100,6 +100,8 @@ class Presentation {
     void mapScene(const UI&,double);
     void mapControls(const UI&,double);
     void directoryPanel(const UI&,double);
+    void townPanel(const UI&,double);
+    void foundingPanel(const UI&,double);
     void optionPanel(const UI&,double);
     void portrait(const UI&,double);
     void recordPanel(const UI&,double);

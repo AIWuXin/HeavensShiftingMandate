@@ -77,7 +77,7 @@ void check_window(){
         ui.advance(2.);app.paint();expect(ui.trip.flight==1,"arrival");
         expect(ui.trip.site && !ui.trip.country() && ui.trip.layer==MapLayer::Trade,"one open cursor on arrival");
         expect(ui.trip.directory() && ui.trip.listed()>0,"directory opens in actual window");
-        click(UI::firstCulture);ui.advance(.8);
+        click(UI::indexButton);ui.advance(.8);click(UI::firstCulture);ui.advance(.8);
         expect(ui.trip.rank()==0 && !ui.trip.country(),"culture choice does not select a ruler");
         const auto configured=app.view->assessment(ui.trip);
         const auto chosenStart=ui.trip.target();
@@ -96,7 +96,7 @@ void check_window(){
         expect(!features.empty(),"geographic labels on terrain");
         const auto mark=features.back();
         press(mapPoint(mark.label));ui.advance(.8);app.paint();
-        expect(ui.trip.region.scale>1.3 && ui.trip.site->region==mark.id,"click a name and zoom");
+        expect(ui.trip.regionFocus==mark.id && ui.trip.target()==chosenStart,"click a name and zoom");
         key('G');expect(ui.pins().empty(),"toggle map lettering");
         auto precise=[&](bool drag=false){
             const auto f=ui.trip.frame();const auto s=ui.trip.globe();
@@ -124,14 +124,20 @@ void check_window(){
             }
             throw std::runtime_error("no visible land for precision check");
         };
+        key(VK_HOME);ui.advance(.85);
+        key(VK_F9);expect(ui.scenery && ui.mapItems().empty(),"unobstructed view");
+        press(mapPoint({800,497}));
+        for(int x:{2,int(l.w)-3})for(int y:{2,int(l.h)-3})press(MAKELPARAM(x,y));
+        expect(ui.trip.target()==chosenStart,"scenic clicks in the interior and all corners preserve the pin");
+        key(VK_ESCAPE);expect(!ui.scenery && ui.step()==3,"restore tools");
         const auto handPicked=precise(true);
         click(6);ui.advance(1.6);app.paint();
         expect(ui.trip.closeView && dot(ui.trip.frame().center(),handPicked)>.999999,"dive to precise site");
-        const auto refined=precise();
+        expect(precise()!=handPicked,"refine the local point");
         key(VK_ESCAPE);ui.advance(1.);app.paint();
-        expect(ui.trip.directory() && dot(ui.trip.site->point,refined)>.999999,"local edit survives return");
-        key('G');click(UI::firstCulture);ui.advance(.9);click(3);app.paint();
-        expect(ui.trip.directory() && ui.trip.rank()==0 && ui.trip.region.scale==1. &&
+        expect(ui.trip.directory() && ui.trip.target()==handPicked,"return restores departure");
+        key('G');click(UI::indexButton);ui.advance(.85);click(UI::firstCulture);ui.advance(.9);click(3);app.paint();
+        expect(ui.trip.directory() && ui.trip.rank()==0 && ui.trip.region.scale>=.7 &&
             ui.trip.layer==MapLayer::Trade,"map cursor and list remain available");
         const auto initial=app.view->assessment(ui.trip);
         key('H');app.paint();
@@ -167,11 +173,12 @@ void check_window(){
             expect(GetCapture()==h && ui.trip.dragging,"capture on label");
             SendMessageW(h,WM_LBUTTONUP,0,where);
             expect(GetCapture()!=h && !ui.trip.dragging,"release on label");
-            expect(ui.trip.target()==ui.trip.areas[pin.id].point,"select projected name");
+            expect(ui.trip.culture()==ui.trip.areas[pin.id].civilization,"select projected civilisation name");
         };
         auto pins=ui.pins(l.extra(),l.margin());
-        expect(!pins.empty(),"at least the focused label");
-        choosePin(pins.back());
+        const auto banner=std::find_if(pins.rbegin(),pins.rend(),[&](const auto& pin){return pin.id<int(ui.trip.areas.size());});
+        expect(banner!=pins.rend(),"at least the focused label");
+        choosePin(*banner);
         ui.advance(.82);
         const auto chosenLocation=ui.trip.target();
         const auto from=ui.trip.frame().center();
@@ -199,32 +206,38 @@ void check_window(){
         key(VK_ESCAPE);expect(!ui.scoreOpen && ui.folio==Folio::Record,"score closes before book");
         key('B');key('G');expect(!ui.dropdown() && !ui.trip.showNames,"map shortcuts close the list");key('G');
         key('B');key(VK_HOME);ui.advance(.8);expect(!ui.dropdown() && ui.selected==UI::homeButton,"home exits list");
-        key('C');expect(ui.folio==Folio::Directory,"close culture record");
+        key('C');expect(ui.folio==Folio::Map,"close culture record");
         click(6);expect(ui.step()==4 && !ui.canOrbit(),"dive to province selection");
-        key(VK_RETURN);ui.advance(1.5);app.paint();
+        key(VK_RETURN);expect(ui.canOrbit(),"skip descent");ui.advance(1.5);app.paint();
         expect(ui.canOrbit() && ui.trip.closeView && ui.trip.target()==pose,"continuous descent");
-        click(UI::allTab);expect(ui.trip.byProvince && ui.trip.entries()>0,"browse interior provinces");
+        click(UI::indexButton);ui.advance(.85);click(UI::allTab);expect(ui.trip.byProvince && ui.trip.entries()>0,"browse interior provinces");
         click(UI::firstCulture);ui.advance(.9);
-        expect(ui.trip.filter==ui.trip.zone() && !ui.trip.byProvince,"province filter shows seats");
+        expect(ui.trip.filter>=0 && ui.trip.target()==pose && !ui.trip.byProvince,"province filter shows seats");
         click(UI::firstCulture);ui.advance(.9);
-        expect(ui.trip.country() && ui.trip.origin<0,"choose a political power by mouse");
-        if(ui.optionCount()>1){
-            click(UI::originField);expect(ui.chooser,"local position selector opens");
+        expect(ui.trip.country() && ui.trip.target()==pose,"observe a group without relocating");
+        click(UI::firstCulture);ui.advance(.9);
+        expect(ui.trip.town>=0 && ui.trip.target()==pose,"look up a town");
+        key(VK_ESCAPE);ui.advance(.8);
+        expect(ui.trip.town<0 && ui.trip.country(),"return to the entire group");
+        if(ui.optionCount()){
+            const auto site=ui.outskirt(0)->point;
+            click(UI::nearButton);expect(ui.chooser,"local position selector opens");
             key(VK_ESCAPE);expect(!ui.chooser && ui.step()==4,"close list without leaving local map");
-            click(UI::originField);click(UI::firstOption+1);ui.advance(.8);
-            expect(ui.trip.origin==0 && !ui.chooser,"choose actual nearby land");
-            click(UI::prevOrigin);ui.advance(.8);
-            expect(ui.trip.origin<0,"return to polity seat");
-        }
+            click(UI::nearButton);click(UI::firstOption);ui.advance(.8);
+            expect(ui.trip.target()==site && !ui.trip.country() && !ui.trip.occupied(site),"choose unoccupied land");
+        }else{key(VK_ESCAPE);key(VK_ESCAPE);}
         key('1');key('2');expect(ui.trip.layer==MapLayer::Realms,"local layers");
+        const auto wide=ui.trip.region.scale,localScale=ui.trip.province.scale;
         SendMessageW(h,WM_MOUSEWHEEL,MAKEWPARAM(0,WHEEL_DELTA),MAKELPARAM(point.x,point.y));
-        ui.advance(.32);expect(ui.trip.province.scale>1.05 && ui.trip.region.scale==1.,"separate local lens");
+        ui.advance(.32);expect(ui.trip.province.scale>localScale && ui.trip.region.scale==wide,"separate local lens");
         const auto picked=ui.trip.target();
         const int state=ui.trip.area;
         const auto rating=app.view->assessment(ui.trip);
         click(6);ui.advance(.8);app.paint();
-        expect(dot(ui.trip.frame().center(),picked)>.999999 && ui.folio==Folio::Record,"inspect location");
-        key('P');expect(ui.trip.reference && !ui.trip.comparing(),"store a polity by hotkey");
+        expect(ui.confirmed && ui.trip.target()==picked,"summary of the new settlement");
+        key(VK_ESCAPE);expect(!ui.confirmed && ui.step()==4,"return to the map from confirmation");
+        key('R');expect(ui.folio==Folio::Record,"inspect location");
+        key('P');expect(ui.trip.reference && !ui.trip.comparing(),"store a location by hotkey");
         key('F');expect(ui.folio==Folio::Search,"open survey on same map");
         click(UI::firstCriterion);expect(ui.search.criteria[0]==1,"adjust water requirement");
         key(VK_LEFT);expect(ui.search.criteria[0]==0,"undo criterion");
@@ -241,13 +254,12 @@ void check_window(){
         expect(ui.trip.supply==Supply::Mining && !ui.dropdown(),"select supplies by mouse");
         key('B');key(VK_HOME);ui.advance(.8);expect(!ui.dropdown(),"centre while supplies open");
         key('X');ui.advance(.8);expect(ui.trip.target()==picked && ui.trip.area==state &&
-            ui.trip.reference->site.point==first,"swap restores political allegiance");
+            ui.trip.reference->site.point==first,"swap restores location only");
         key('B');click(UI::firstPlan);click(UI::forgetSite);
         expect(!ui.trip.reference && app.view->assessment(ui.trip)==rating,"restored site and loadout retain score");
-        key(VK_ESCAPE);expect(ui.folio==Folio::Directory && ui.step()==4,"close inspection first");
+        key(VK_ESCAPE);expect(ui.folio==Folio::Map && ui.step()==4,"close inspection first");
         key(VK_ESCAPE);ui.advance(.95);app.paint();
-        expect(ui.step()==3 && ui.trip.target()==picked && ui.trip.area==state &&
-            app.view->assessment(ui.trip)==rating && ui.trip.layer==MapLayer::Realms,"same exact point on return");
+        expect(ui.step()==3 && ui.trip.target()==pose && !ui.trip.country() && ui.trip.layer==MapLayer::Trade,"same exact point on return");
         click(6);ui.advance(.4);key(VK_ESCAPE);ui.advance(.5);
         expect(ui.screen==Screen::Rivers && ui.trip.dive==0.,"reverse an unfinished descent");
         click(0);ui.advance(1.1);

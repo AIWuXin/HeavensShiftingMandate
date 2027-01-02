@@ -26,7 +26,8 @@ struct Config {
         if(file.empty())return {};
         auto get=[this](const wchar_t* k,int d){return int(GetPrivateProfileIntW(L"Menu",k,d,file.c_str()));};
         return {get(L"Fullscreen",0)==1,std::clamp(get(L"Volume",6),0,10),
-                get(L"Motion",1)==1,get(L"Intro",1)==1,std::clamp(get(L"Music",6),0,10)};
+                get(L"Motion",1)==1,get(L"Intro",1)==1,std::clamp(get(L"Music",6),0,10),
+                std::clamp(get(L"SceneryKey",9),1,10)};
     }
     void save(const Preferences& p)const{
         if(file.empty())return;
@@ -38,7 +39,7 @@ struct Config {
         };
         set(L"Fullscreen",p.fullscreen);set(L"Volume",p.volume);
         set(L"Motion",p.motion);set(L"Intro",p.intro);
-        set(L"Music",p.music);
+        set(L"Music",p.music);set(L"SceneryKey",p.sceneryKey);
     }
 };
 struct Window {
@@ -103,14 +104,30 @@ struct Window {
                 return;
             }
         }
+        if(state.screen==Screen::Provinces && state.trip.dive<1. && (k==VK_RETURN || k==VK_SPACE)){
+            action(state.skipDive());return;
+        }
         if(state.onMap() && state.canOrbit()){
+            if(state.confirmed){
+                if(k==VK_ESCAPE || k==VK_RETURN || k==VK_SPACE)action(state.back());
+                return;
+            }
+            if(k==WPARAM(VK_F1+state.prefs.sceneryKey-1)){action(state.lookAround());return;}
+            if(state.scenery){
+                if(k==VK_ESCAPE)action(state.lookAround());
+                if(k==VK_ADD||k==VK_OEM_PLUS)state.trip.zoom(1);
+                if(k==VK_SUBTRACT||k==VK_OEM_MINUS)state.trip.zoom(-1);
+                if(k=='I'||k=='J'||k=='K'||k=='L')state.trip.move(k=='J'?-67:k=='L'?67:0,k=='I'?-67:k=='K'?67:0);
+                return;
+            }
             if(!state.trip.watching()){
                 if(k==(state.trip.closeView?'R':'C')){action(state.openBook(Folio::Record));return;}
                 if(k=='F'){action(state.openBook(Folio::Search));return;}
                 if(k=='B'){action(state.togglePlan());return;}
                 if(state.trip.closeView && (k=='P' || k=='X')){
                     if(k=='X' && !state.trip.reference)return;
-                    state.closeMenus();state.folio=Folio::Record;
+                    if(state.folio!=Folio::Record)state.openBook(Folio::Record);
+                    state.closeMenus();
                     state.selected=k=='P'?UI::storeSite:UI::swapSite;
                     action(state.bookAction(state.selected));return;
                 }
@@ -180,11 +197,11 @@ struct Window {
             return 0;
         }
         case WM_MOUSEWHEEL:{
-            if(!state.canOrbit())break;
+            if(!state.canOrbit() || state.confirmed)break;
             POINT pt{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
             ScreenToClient(handle,&pt);
             const auto p=layout().logical(pt.x,pt.y);
-            if(state.onMap() && !state.trip.watching() && (p.x<543. || state.dropdown())){
+            if(state.onMap() && !state.trip.watching() && ((p.x>=0. && p.x<543. && state.dock()) || state.dropdown())){
                 action(state.flip(GET_WHEEL_DELTA_WPARAM(wp)>0?-1:1));return 0;
             }
             const auto steps=GET_WHEEL_DELTA_WPARAM(wp)/double(WHEEL_DELTA);
@@ -194,6 +211,9 @@ struct Window {
         }
         case WM_LBUTTONDOWN:{
             if(state.screen==Screen::Intro){action(state.back());return 0;}
+            if(state.screen==Screen::Provinces && state.trip.closeView && state.trip.dive<1.){
+                action(state.skipDive());return 0;
+            }
             const auto l=layout();
             const auto p=l.logical(GET_X_LPARAM(lp),GET_Y_LPARAM(lp));
             if(state.onMap() && state.scoreOpen && state.hit(p,l.extra(),l.margin())!=UI::scoreInfo){
@@ -219,6 +239,12 @@ struct Window {
             if(scrubbing && GetCapture()==handle){state.seek(p);ReleaseCapture();return 0;}
             if(movingPin && GetCapture()==handle){
                 if(shifted || std::hypot(p.x-dragFrom.x,p.y-dragFrom.y)>=7.)view->pick(state,p);
+                else if(state.trip.closeView && state.trip.occupied()){
+                    const auto& a=state.trip.atlas();
+                    for(int i=0;i<int(a.towns.size());i++)if(dot(a.towns[i].point,state.trip.target())>1.-1.e-12){
+                        action(state.browseTown(a.affiliation[i],i));break;
+                    }
+                }
                 ReleaseCapture();return 0;
             }
             const auto match=pressed>=0&&pressed==state.hit(p,l.extra(),l.margin());

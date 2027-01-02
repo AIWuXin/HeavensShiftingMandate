@@ -30,8 +30,17 @@ void Presentation::headline(const UI& ui){
     const double a=smooth(3.01,3.96,trip.emerge());
     if(!step || a<.001)return;
     const double top=layout_.extra();
-    image(path[step-1],938,62-top,953,a);
+    image(path[step-1],938,62-top,step>=3?818:953,a);
     if(trip.watching())return;
+    if(step>=3 && trip.site){
+        const auto value=assessment(trip);
+        const bool hot=ui.selected==UI::scoreInfo || ui.scoreOpen;
+        put(hot?art::RegionChosen:art::RegionLabel,1698,61-top,360,60,a);
+        word(art::Assess,1633,60-top,a);
+        if(value)image(grade[value->level()],1766,60-top,91,a);
+        image(art::Less,1835,60-top,19,a);
+        return;
+    }
     image(art::Estimate,1570,47-top,159,a);
     const auto rating=assessment(trip);
     if(!rating){
@@ -42,17 +51,6 @@ void Presentation::headline(const UI& ui){
     auto n=rating->score;
     for(int k=0;k<3 && n;k++,n/=10)image(digits[n%10],1791-17*k,46-top,23,a);
     image(art::OutOf,1844,48-top,94,a*.95);
-    if(step>=3 && trip.site){
-        breakdown(trip,rating->score,91-top,a);
-        const auto bright=ui.selected==UI::scoreInfo || ui.scoreOpen;
-        const double sign=ui.scoreOpen?-1.:1.;
-        leaders_.clear();
-        stroke(leaders_,{1470,46.-top-5*sign},{1480,46.-top+5*sign},3.5);
-        stroke(leaders_,{1480,46.-top+5*sign},{1490,46.-top-5*sign},3.5);
-        flush();renderer_.composite(threadInk_,leaders_,float(a*(bright?1.:.83)));
-        if(bright)put(art::Rule,1699,116.-top,365,4,a*.91);
-        return;
-    }
     image(factors[size_t(rating->first)],1611,91-top,155,a*.93);
     image(art::Spark,1693,92-top,7,a*.85);
     image(factors[size_t(rating->second)],1775,91-top,155,a*.93);

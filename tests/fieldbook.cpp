@@ -36,7 +36,7 @@ void cultures(UI& ui){
     const auto people=j.atlas().people;
     std::set<Livelihood> types;
     std::set<int> levels;
-    if(j.featured && int(j.cultures.size())>j.featured)click(ui,UI::allTab);
+    if(j.featured && int(j.cultures.size())>j.featured){click(ui,UI::indexButton);click(ui,UI::allTab);click(ui,UI::indexButton);}
     for(int k=0;k<int(j.cultures.size());k++){
         j.chooseCulture(k);ui.advance(.8);
         const auto* c=j.profile();
@@ -63,7 +63,7 @@ void cultures(UI& ui){
         click(ui,UI::scoreInfo);
         check(ui.scoreOpen && ui.back()==Action::Tick && !ui.scoreOpen && ui.folio==Folio::Record,"close top layer first");
         click(ui,0);
-        check(ui.folio==Folio::Directory && j.target()==point && j.atlas().people==people,"no change to the past");
+        check(ui.folio==Folio::Map && j.target()==point && j.atlas().people==people,"no change to the past");
     }
     if(j.rules==WorldRules{})check(types.size()>=3 && levels.size()>=3,"distinct default societies");
     for(int k=0;k<int(j.cultures.size());k++){
@@ -219,13 +219,13 @@ void exercise(UI& ui,std::vector<double>& timings){
     const auto history=j.atlas().people;
     click(ui,6);ui.advance(1.5);
     check(j.closeView && j.target()==at,"same starting point in both steps");
-    if(!j.districts().empty())ui.selectCulture(0);
+    if(!j.geography() && !j.districts().empty())ui.selectCulture(0);
     ui.advance(.8);
     auto saved=*j.site;
-    const int state=j.area,origin=j.origin;
+    const auto skill=j.craft();const auto source=j.homeland();
     const auto rating=j.estimate(saved);
     click(ui,UI::bookButton);click(ui,UI::storeSite);
-    check(j.reference && !j.comparing() && j.reference->polity==state,"political reference saved");
+    check(j.reference && !j.comparing() && j.reference->site.point==saved.point && !j.country(),"geographical reference saved");
     timings.push_back(survey(ui,{}));
     check(!ui.search.results.empty(),"land near an inhabited or selected site");
     const auto places=ui.search.results;
@@ -254,8 +254,8 @@ void exercise(UI& ui,std::vector<double>& timings){
     }
     click(ui,UI::nextPlan);
     click(ui,UI::swapSite);ui.advance(.8);
-    check(j.target()==saved.point && j.area==state && j.origin==origin && j.reference->site.point==first.point &&
-          j.estimate(*j.site).score()==rating.score(),"two-way polity reference");
+    check(j.target()==saved.point && !j.country() && j.homeland()==source && j.reference->site.point==first.point &&
+          j.estimate(*j.site).score()==rating.score(),"two-way site reference");
     click(ui,UI::forgetSite);
     check(!j.reference && ui.folio==Folio::Record,"forget only the reference");
     if(j.rules==WorldRules{}){
@@ -284,7 +284,7 @@ void exercise(UI& ui,std::vector<double>& timings){
     for(int k:j.world->landforms.priority){
         auto point=j.world->landforms.regions[k].anchor;
         if(!j.mark(point) || j.culture()>=0)continue;
-        wild=true;check(!j.country() && j.crafts().size()==2 && j.craft()==j.pioneer,"free wilderness");
+        wild=true;check(!j.country() && j.craft()==skill && j.homeland()==source,"carry the selected skill into the wilderness");
         j.zoomTo=2.45;
         timings.push_back(survey(ui,{0,0,0,3}));
         for(const auto& p:ui.search.results)check(p.civilization<0,"beyond civilisation");
@@ -298,9 +298,9 @@ void exercise(UI& ui,std::vector<double>& timings){
     const auto free=j.target();
     click(ui,UI::bookButton);click(ui,UI::storeSite);
     ui.back();ui.back();ui.advance(1.);
-    check(ui.step()==3 && j.target()==free && j.reference,"return keeps comparison");
+    check(ui.step()==3 && j.target()==at && j.reference && j.reference->site.point==free,"return keeps comparison");
     j.rules.resources=(j.rules.resources+1)%3;j.bind(j.world);
-    check(j.site && j.target()==free && !j.reference,"fresh resource census invalidates old survey");
+    check(j.site && j.target()==at && !j.reference,"fresh resource census invalidates old survey");
 }
 
 void seam(WorldMap& m){

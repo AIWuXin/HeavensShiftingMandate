@@ -61,7 +61,7 @@ void Prospecting::scan(const Journey& j,unsigned lanes){
     });
     // Keep the spiral's original order for equal scores and filter hints.
     for(const auto& [site,distance]:probes){
-        if(!site)continue;
+        if(!site || j.occupied(site->point))continue;
         if(!matches(*site)){
             // Offer a specific way to broaden an empty search. Never
             // silently return a point that fails one of the five filters.
@@ -94,9 +94,16 @@ int UI::planIndex()const{
 }
 Action UI::openBook(Folio page){
     if(!canOrbit() || !onMap() || trip.watching() || (page==Folio::Search && !trip.closeView))return Action::None;
+    if(scenery || confirmed)return Action::None;
+    if(folio==Folio::Towns)trip.clearObservation();
     closeMenus();
-    folio=folio==page?Folio::Directory:page;
-    selected=folio==Folio::Search?firstCriterion:bookButton;
+    folio=folio==page?Folio::Map:page;
+    selected=folio==Folio::Search?firstCriterion:folio==Folio::Directory?indexButton:bookButton;
+    if(dock() && trip.site && trip.glide>=1.){
+        const auto f=trip.frame();const auto v=trip.target();const auto s=trip.globe();
+        const auto x=s.x+dot(v,f.right())*s.scale;
+        if(dot(v,f.center())>.3 && x>=0 && x<550.)trip.focus(v);
+    }
     return Action::Accept;
 }
 Action UI::togglePlan(){
@@ -144,7 +151,7 @@ Action UI::bookAction(int id){
     if(id==resetCriteria){search={};return Action::Tick;}
     if(id>=firstResult && id<firstResult+int(search.results.size())){
         const auto& place=search.results[id-firstResult];
-        if(trip.mark(place.point)){
+        if(markSite(place.point)!=Action::None){
             trip.focus(place.point,std::max(1.,trip.zoomTo));return Action::Accept;
         }
     }
@@ -177,16 +184,16 @@ void UI::frameResults(){
 
 std::vector<UI::SurveyMark> UI::annotations(double extra,double margin)const{
     std::vector<SurveyMark> out;
-    if(!trip.closeView || !trip.site || trip.watching())return out;
+    if(!trip.closeView || !trip.site || trip.watching() || scenery)return out;
     const auto f=trip.frame();
     const auto s=trip.globe();
     const auto project=[&](Direction p){return Pos{s.x+dot(p,f.right())*s.scale,s.y-dot(p,f.up())*s.scale};};
     const auto gold=project(trip.target());
     const auto visible=[&](Pos p){
-        return p.x>=579. && p.x<1888.+margin && p.y>=237.-extra && p.y<=676.+extra;
+        return p.x>=(dock()?579.:34.-margin) && p.x<1888.+margin && p.y>=237.-extra && p.y<=676.+extra;
     };
     const auto& r=trip.site->resources;
-    if(folio!=Folio::Directory && r.flowing() && dot(f.center(),r.source)>.30){
+    if((folio==Folio::Record || folio==Folio::Search) && r.flowing() && dot(f.center(),r.source)>.30){
         const auto at=project(r.source);
         if(visible(at) && std::hypot(at.x-gold.x,at.y-gold.y)>42.)out.push_back({waterMark,at,at});
     }

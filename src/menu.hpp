@@ -13,6 +13,7 @@ struct Preferences {
     bool motion=true;
     bool intro=true;
     int music=6;
+    int sceneryKey=9; // function key F1..F10
     bool operator==(const Preferences&) const = default;
 };
 
@@ -50,7 +51,7 @@ struct Layout {
     double margin()const{return dx/scale;}
     Pos logical(double x,double y) const {return {(x-dx)/scale,(y-dy)/scale};}
 };
-enum class Folio { Directory,Record,Search };
+enum class Folio { Map,Directory,Record,Search,Towns };
 struct Prospecting {
     static constexpr int choices[]{5,6,4,5,5};
     static constexpr int filters=int(std::size(choices));
@@ -83,17 +84,32 @@ struct UI {
             (screen==Screen::Provinces && trip.dive>=1. && trip.closeView);
     }
     static constexpr int historyButton=7,homeButton=8,majorTab=11,allTab=12,
-        prevPage=13,nextPage=14,prevOrigin=17,nextOrigin=18,namesButton=19,firstCulture=20,
-        originField=27,dismiss=28,firstOption=32,bookButton=36,searchButton=37,
+        prevPage=13,nextPage=14,namesButton=19,firstCulture=20,
+        dismiss=28,firstOption=32,bookButton=36,searchButton=37,
         storeSite=38,swapSite=39,forgetSite=40,previousPlan=41,planValue=42,nextPlan=43,
         firstPlan=44,firstCriterion=51,firstResult=56,prospectButton=59,resetCriteria=60,
-        scoreInfo=61,firstPin=80;
+        scoreInfo=61,indexButton=62,evidenceButton=63,sceneryButton=64,nearButton=65,reliefButton=66,
+        firstPin=80;
     static_assert(firstCriterion+Prospecting::filters<=firstResult);
     bool chooser=false,preparing=false,scoreOpen=false;
-    Folio folio=Folio::Directory;
+    Folio folio=Folio::Map,returnPage=Folio::Map;
+    bool scenery=false,evidence=false,confirmed=false;
+    int townPage{};
+    bool dock()const{return folio!=Folio::Map && !scenery && !trip.watching() && !dropdown() && !scoreOpen;}
+    int rows()const{return folio==Folio::Towns?int(trip.members.size()):trip.entries();}
+    int pageNumber()const{return folio==Folio::Towns?townPage:trip.pageIndex();}
+    int pages()const{return (rows()+Journey::pageSize-1)/Journey::pageSize;}
+    int highlightedCulture()const;
+    bool supports(int town)const;
+    Action lookAround();
+    Action markSite(Direction);
+    Action browseTown(int state,int town=-1);
+    Action skipDive();
+    const Foothold* outskirt(int i)const;
+    void resetPage(Folio page){closeMenus();folio=page;selected=6;}
     Prospecting search;
-    bool dropdown()const{return chooser || preparing;}
-    void closeMenus(){chooser=false;preparing=false;scoreOpen=false;}
+    bool dropdown()const{return chooser || preparing || confirmed;}
+    void closeMenus(){chooser=false;preparing=false;scoreOpen=false;confirmed=false;}
     int planCount()const{return trip.closeView?int(Supply::Count):int(trip.crafts().size());}
     int planIndex()const;
     Action openBook(Folio);
@@ -119,25 +135,25 @@ struct UI {
     bool offersHistory()const{return screen==Screen::Rivers && canOrbit();}
     Action showHistory(){
         if(!offersHistory())return Action::None;
-        closeMenus();
+        closeMenus();evidence=false;scenery=false;
         trip.viewHistory();selected=trip.watching()?historyButton:6;
         return Action::Accept;
     }
     struct Pin {int id;Pos anchor,label;bool selected;};
     std::vector<Pin> pins(double extra=0.,double margin=0.)const;
+    std::vector<Pin> townTags()const;
     std::vector<Pin> terrainPins(double extra,double margin)const;
     std::vector<int> mapItems()const;
     Pos mapAt(int id,double extra=0.)const;
     int mapHit(Pos,double,double)const;
     bool coversMap(Pos,double)const;
     Action chooseRegion(int);
-    Action cycleOrigin(int delta);
     Action selectCulture(int);
     Action flip(int);
     Action mapActivate(double extra,double margin);
     Action changeArea(int id,bool center=false);
     Action cycleArea(int delta,double extra=0.,double margin=0.);
-    bool canCycle()const{return !trip.watching() && folio==Folio::Directory && trip.entries()>0;}
+    bool canCycle()const{return !trip.watching() && (folio==Folio::Map || folio==Folio::Directory || folio==Folio::Towns) && rows()>0;}
     Action centerPlace();
     Action setLayer(int index);
     bool atCursor(Pos p)const;
@@ -161,10 +177,14 @@ struct UI {
         if(s==Screen::Rivers || s==Screen::Provinces){
             if(i==0)return {154.,1002.+extra};
             if(i<=3)return {960.+171.*(i-2),168.-extra};
-            if(i==4 || i==5)return {i==4?335.:690.,968.+extra};
+            if(i==indexButton)return {274.,171.-extra};
+            if(i==sceneryButton)return {1432.,61.-extra};
+            if(i==evidenceButton)return {980.,977.+extra};
+            if(i==nearButton)return {271.,250.};
+            if(i==reliefButton)return {274.,575.};
             if(i==historyButton)return {1681.,168.-extra};
-            if(i==homeButton)return {138.,915.};
-            if(i==bookButton)return {394.,915.};
+            if(i==homeButton)return {138.,915.+extra};
+            if(i==bookButton)return {394.,915.+extra};
             if(i==scoreInfo)return {1698.,60.-extra};
             if(i==searchButton)return {1681.,168.-extra};
             if(i>=storeSite && i<=forgetSite)return {i==storeSite?131.:i==swapSite?307.:449.,814.};
@@ -174,11 +194,9 @@ struct UI {
             if(i>=firstResult && i<firstResult+3)return {274.,634.+(i-firstResult)*78.};
             if(i==majorTab || i==allTab)return {i==majorTab?168.:403.,253.};
             if(i==prevPage || i==nextPage)return {i==prevPage?178.:370.,819.};
-            if(i==prevOrigin || i==nextOrigin)return {i==prevOrigin?1535.:1844.,866.+extra};
             if(i==namesButton)return {1336.,168.-extra};
-            if(i==originField)return {1690.,866.+extra};
             if(i>=previousPlan && i<=nextPlan)
-                return {i==previousPlan?1535.:i==nextPlan?1844.:1690.,(s==Screen::Provinces?923.:878.)+extra};
+                return {i==previousPlan?1456.:i==nextPlan?1762.:1608.,900.+extra};
             if(i>=firstCulture && i<firstPin)return {274.,326.+(i-firstCulture)*82.};
             return {1710.,992.+extra};
         }
@@ -187,7 +205,7 @@ struct UI {
         return {397.,499.+93*i};
     }
     void show(Screen s,int i=0){
-        if(screen!=s){folio=Folio::Directory;closeMenus();search.clear();}
+        if(screen!=s){folio=Folio::Map;closeMenus();search.clear();evidence=scenery=false;townPage=0;trip.sidebar=false;}
         screen=s;selected=i;
     }
     void advance(double seconds){
@@ -201,6 +219,7 @@ struct UI {
         if(prefs.motion)scrollTime+=seconds;
         if(!inSky())return;
         const bool watching=trip.watching();
+        trip.sidebar=dock();
         trip.advance(seconds,screen==Screen::Ages || onMap());
         if(watching && !trip.watching())selected=6;
         if(screen==Screen::Transit){
@@ -268,6 +287,7 @@ struct UI {
             if(!canOrbit() || trip.watching())return Action::None;
             const auto items=mapItems();
             const int n=int(items.size());
+            if(!n)return Action::None;
             const int current=int(std::find(items.begin(),items.end(),selected)-items.begin());
             return select(items[(current+delta+n)%n]);
         }
@@ -279,6 +299,7 @@ struct UI {
         prefs.fullscreen=!prefs.fullscreen;return Action::Resize;
     }
     Action adjust(int direction,double extra=0.,double margin=0.){
+        if(onMap() && (scenery || confirmed))return Action::None;
         if(onMap() && dropdown())return navigate(direction);
         if(onMap() && trip.watching()){trip.seek(trip.replay+direction*historyKeyStep);return Action::Tick;}
         if(onMap()){
@@ -286,7 +307,6 @@ struct UI {
             if(folio==Folio::Search && selected>=firstCriterion && selected<firstCriterion+Prospecting::filters)
                 return adjustCriterion(selected-firstCriterion,direction);
             if(selected==prevPage || selected==nextPage)return flip(direction);
-            if(selected==prevOrigin || selected==nextOrigin || selected==originField)return cycleOrigin(direction);
         }
         if(onMap())return cycleArea(direction,extra,margin);
         if(screen==Screen::Heavens){
@@ -313,10 +333,17 @@ struct UI {
     }
     Action back(){
         if(onMap() && canOrbit() && !trip.watching()){
+            if(scenery)return lookAround();
+            if(confirmed){confirmed=false;selected=6;return Action::Tick;}
             if(scoreOpen){scoreOpen=false;return Action::Tick;}
             if(preparing)return togglePlan();
             if(chooser)return toggleOptions();
-            if(folio!=Folio::Directory)return openBook(Folio::Directory);
+            if(folio==Folio::Towns){
+                if(trip.town>=0){trip.fitGroup();selected=6;return Action::Tick;}
+                trip.clearObservation();resetPage(returnPage);return Action::Tick;
+            }
+            if(folio!=Folio::Map){resetPage(Folio::Map);return Action::Tick;}
+            if(evidence){evidence=false;return Action::Tick;}
         }
         switch(screen){
         case Screen::Transit:
@@ -386,6 +413,7 @@ struct UI {
             trip.aim(trip.frame().center());trip.flight=1e-8;trip.ascending=false;
             show(Screen::Rivers,6);return Action::Land;
         }
+        if(screen==Screen::Provinces && trip.dive<1. && trip.closeView)return skipDive();
         if(onMap())return mapActivate(extra,margin);
         if(screen==Screen::Confirm)return selected==0?Action::Close:back();
         if(screen==Screen::Settings)return selected==5?back():adjust(direction);

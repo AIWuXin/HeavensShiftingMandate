@@ -11,6 +11,34 @@ module.exports=({art,text,pathLine,d,arc,gradient,lettering,label})=>{
   const many=(id,list,...args)=>{
     sets[id]=list.map((s,k)=>{const name=id+k;single(name,s,...args);return name})
   };
+  many('CultureStory',[
+    '低地宜耕，田畴围绕人烟铺开','河道串起沿岸的聚落与渡口',
+    '聚落近矿，采冶随山脉展开','陆路通商，沿途聚落相接',
+    '港埠沿海相望，舟船往来','聚落往来，渐成一方水土',
+    '近旁有聚落，尚未形成稳定的文明联系','尚无可达集市，可往九州察看地势',
+    '沿水而居，聚落散在河谷之间','海路连通此地与远方'
+  ],38,paper);
+  many('LocalGood',['附近有河溪','林木丰足','易垦平地多','近有矿脉','有集市可达','耕季较长','地处边远','沿海可望'],36,jade);
+  many('BenefitReason',['河边可取水','周边有林木','适合开垦','近处可寻矿','沿路可通商','可耕时日多','远离聚落','临近海岸'],32,dim);
+  many('SceneryKey',Array.from({length:10},(_,i)=>'F'+(i+1)),30,gold,0,'Georgia');
+  for(const [k,v] of Object.entries({
+    CultureLayer:'文明', AtlasIndex:'文明区', AreaIndex:'诸邦与诸州', GeoIndex:'山川地势', Unsettled:'文明区外',
+    Inspect:'循迹', EndTrace:'收起', ReturnMap:'返回地图', AllSeats:'全邦', SeeTown:'查看诸邑',
+    NewVillage:'新建聚落', Departed:'来处', FoundSite:'选定此地', Scenery:'赏景', RuledBy:'处关联聚落',
+    WatchOnly:'仅供察看', CentralTown:'中心', LinkedTown:'关联', SingleTown:'处独立聚落', Roadside:'察看附近空地',
+    ReferenceOnly:'依往来推定', OpenSurvey:'勘察', Assess:'开局评估', ConfirmArea:'新聚落选址', CheckTown:'这里已有聚落',
+    AdjustMark:'返回选址', PlaceName:'意向区域', LegacyAt:'携带传承', LocalPack:'携行物资', Unaligned:'独立拓荒',
+    LocationOf:'所在地', DateOf:'始居', NoOther:'聚落归属未明', StayHere:'仍在此处', Locating:'金标', TownMarket:'集市腹地',
+    GradeAt:'当地估分',NoJoin:'不归附已有势力',NoKing:'未见明确归属', LightOf:'往来',TownAt:'聚落',OpenSeat:'邻近诸邦'
+  }))single(k,v,37,['NewVillage','ConfirmArea','CheckTown','AtlasIndex','RuledBy','GeoIndex','AreaIndex','Assess'].includes(k)?gold:paper,2);
+  for(const [k,v] of Object.entries({
+    CheckNearby:'查看周边空地，或自行落标', ConfirmLater:'此处确定拓荒区域，营址留待乡土选择', NativeCraft:'沿用来处的技艺，按当地水土估分',
+    Enroute:'跨出原文明区，仍保留来处的技艺',CrossHome:'来处与此地不同，所携技艺不变', LowerCraft:'此地条件不合，传承暂未降低难度',
+    OnlyRating:'技艺随行', StartElsewhere:'请在城邑以外另选空地', FreeHover:'点旗察看，点地落标',
+    LandSlide:'点地名察看地势', TownHint:'点聚落推近，返回察看全邦',NearHint:'只在空地新建聚落', EstimateTies:'据往来推定关联，未划定国界',
+    SeeState:'点旗查看，以商路估算联系', OnlyTrade:'金线为集市腹地',TraceHint:'查看往来依据', Noroad:'查看地势',
+    EmptyAtlas:'点选陆地，继续在区外拓荒', OldCraft:'传承和物资目前只影响开局估分', ChooseLand:'点选空地设立新聚落', InDistrict:'近旁可达集市',ScoreTip:'查看评估'
+  }))single(k,v,32,jade);
   const types=['沃野农耕','河渠农耕','山地采冶','陆路商旅','港湾海贸'];
   many('Sustenance',types,43,paper,2);
   many('ModeLine',types,29,jade,1);
@@ -36,7 +64,7 @@ module.exports=({art,text,pathLine,d,arc,gradient,lettering,label})=>{
   many('WaterReach',['岸边','近处','稍远'],34,dim);
   many('MainRisk',['缺水','耕季短','易涝','兽患','争地','陡坡','路远','较平稳'],34,paper);
   many('ListStage',['乡聚初联','城邑兴起','百工分业','商工繁盛'],29,gold,1);
-  many('RecordTitle',['文明志','水土志','返回名单'],38,gold,2);
+  many('RecordTitle',['文明志','水土志','返回地图'],38,gold,2);
   many('Requirement',['水源','矿藏','土地','邻里','风险'],36,gold);
   many('RiskReq',['不限','洪患低','兽患低','争地少','三险皆低'],37,paper);
   many('RelaxHint',['水源','矿藏','土地','邻里','风险'].map(s=>'放宽「'+s+'」条件可找到落点'),31,jade,0);
@@ -67,7 +95,7 @@ module.exports=({art,text,pathLine,d,arc,gradient,lettering,label})=>{
   single('FolioR','R',33,gold,0,'Georgia');
   single('FolioF','F',33,gold,0,'Georgia');
   single('FindGround','按条件寻址',39,paper,2);
-  single('FindClose','返回名单',39,paper,2);
+  single('FindClose','返回地图',39,paper,2);
   single('LookAround','从金标附近找出至多三处落点',32,dim);
   single('ScanPrompt','可同时指定多项条件',34,jade);
   single('ScanNote','点击候选地移动金标',33,dim);
@@ -78,7 +106,7 @@ module.exports=({art,text,pathLine,d,arc,gradient,lettering,label})=>{
   single('SavedHere','已记下这里，移动金标可对照',31,jade);
   single('CurrentSpot','当前落点',34,gold);
   single('SavedSpot','已记地点',34,jade);
-  single('CompareLegend','所属传承',35,dim);
+  single('CompareLegend','当地与传承',35,dim);
   single('SeatOnly','近旁仅有零散聚落',35,paper);
   single('EmptyLand','尚无常设集市',35,paper);
   single('OwnMeans','可凭乡里旧法在此开拓',33,jade);

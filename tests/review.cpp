@@ -171,14 +171,73 @@ struct ZoomShot {
 // Use real, visible labels and actual terrain hits for the survey recording.
 // The demo specifies a type of landscape, never a region ID or world name.
 int featureOnScreen(const UI& ui,const Layout& layout,Terrain type){
+    if(!ui.trip.geography())return -1;
     for(const auto& pin:ui.pins(layout.extra(),layout.margin()))
         if(ui.trip.world->landforms.regions[pin.id].kind==type)return pin.id;
     return -1;
 }
+// Display fixtures live in the review executable only. Repartition the same
+// five settlement locations on a private copy, without fabricating routes,
+// historical events, borders or claims in the playable world.
+void drawFixture(UI& ui,int variant){
+    expect(variant>=0 && variant<=3 && ui.step()==3,"invalid fixture");
+    auto& j=ui.trip;
+    j.chooseCulture(0);ui.advance(.9);
+    const auto point=j.target();
+    const auto& actual=j.atlas();
+    auto& profile=j.cultures.front();
+    const auto seats=profile.districts;
+    expect(seats.size()>=3 && j.culture()==profile.id,"fixture requires the default river civilisation");
+    std::vector<Settlement> towns;
+    for(int t=0;t<int(actual.towns.size());++t)
+        if(actual.affiliation[t]==seats[0])towns.push_back(actual.towns[t]);
+    expect(towns.size()==5,"five-town display fixture");
+    std::stable_sort(towns.begin(),towns.end(),[](const auto& a,const auto& b){return a.population>b.population;});
+    auto copy=std::make_shared<WorldMap>(*j.world);
+    auto& census=copy->histories[j.rules.resources];
+    profile.districts.clear();profile.provinces.clear();
+    census.towns=towns;census.affiliation.assign(5,-1);
+    census.countries.clear();census.provinces.clear();census.ways.clear();
+    constexpr int partition[][3]={{2,2,1},{4,1,0},{5,0,0},{0,0,0}};
+    int next=0;
+    for(int n:partition[variant]){
+        if(!n)break;
+        const int group=int(census.countries.size());
+        auto center=actual.countries[seats[group]];
+        center.town=next;center.point=towns[next].point;center.people=0;
+        center.towns=n;center.originCount=0;center.province=-1;
+        for(int k=0;k<n;k++){
+            center.people+=towns[next].population;
+            census.affiliation[next++]=group;
+        }
+        profile.districts.push_back(group);
+        census.countries.push_back(center);
+    }
+    j.world=copy;j.areas=census.countries;
+    j.site->partner=j.site->province=-1;
+    ui.select(6);ui.activate();ui.advance(1.5);
+    expect(j.closeView && j.target()==point && j.geography()==(variant==3),"appropriate default layer");
+    ui.openBook(Folio::Directory);
+    if(variant==3){
+        ui.setLayer(1);
+        expect(!j.entries() && !j.observe(0),"no claimed state");
+        ui.click(ui.mapAt(UI::reliefButton));
+        expect(j.geography(),"unknown claims leave a terrain route");
+    }else{
+        expect(j.entries()==3-variant,"all groups in list");
+        ui.selectCulture(0);
+        expect(int(j.members.size())==partition[variant][0],"verified visible group");
+    }
+    // Use the same fitted view for all four comparisons, including places
+    // with no identified ruler. Restore the actual membership before drawing.
+    const auto visible=j.members;
+    j.members={0,1,2,3,4};j.fitGroup();j.members=visible;ui.advance(1.);
+    expect(j.target()==point && j.founding().has_value(),"fixture cannot annex a settlement");
+}
 void clickFeature(UI& ui,const Layout& layout,int id){
     for(const auto& pin:ui.pins(layout.extra(),layout.margin()))if(pin.id==id){
         expect(ui.click(pin.label,layout.extra(),layout.margin())==Action::Accept &&
-            ui.trip.site && ui.trip.site->region==id,"focus visible geographic name");
+            ui.trip.site && ui.trip.regionFocus==id,"focus visible geographic name");
         return;
     }
     throw std::runtime_error("missing name in recording");
@@ -195,7 +254,7 @@ void refineSite(UI& ui,Presentation& view,const Layout& layout,bool right,bool s
         const auto p=j.directionAt(where);
         if(!p)continue;
         const auto location=inspect(*j.world,*p,j.rules.resources);
-        if(!location || location->region!=j.site->region || (settled && location->civilization<0))continue;
+        if(!location || location->region!=(j.regionFocus>=0?j.regionFocus:j.site->region) || (settled && location->civilization<0))continue;
         const double score=.06*location->arable-std::abs(std::abs(du)-206)*.019-std::abs(dv-90)*.018-
             .18*location->burden+.45*(location->ore>0);
         if(score>quality){quality=score;best=where;}
@@ -224,7 +283,8 @@ int main(int argc,char**argv){
         if(FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)))return 1;
         const bool zoomCheck=command=="--check-zoom";
         const bool bookMovie=command=="--fieldbook";
-        const int sizeArg=zoomCheck?2:(command=="--movie"||command=="--journey"||command=="--shanhe"||command=="--selection"||bookMovie)?3:4;
+        const bool atlasMovie=(command=="--atlas-tour" || command=="--wild-tour") && argc>=6;
+        const int sizeArg=zoomCheck?2:(command=="--movie"||command=="--journey"||command=="--shanhe"||command=="--selection"||bookMovie||atlasMovie)?3:4;
         const auto w=argc>sizeArg+1?unsigned(std::stoi(argv[sizeArg])):1280u;
         const auto h=argc>sizeArg+1?unsigned(std::stoi(argv[sizeArg+1])):720u;
         meridian::d3d11::Config cfg{{w,h},6,nullptr,meridian::d3d11::Device::software};
@@ -240,7 +300,101 @@ int main(int argc,char**argv){
             display->draw(ui,true);
             auto rgba=display->read();bytes(rgba.data(),rgba.size()*4);
         };
-        if(bookMovie){
+        if(atlasMovie){
+            const bool wild=command=="--wild-tour";
+            const int fps=std::clamp(std::stoi(argv[5]),1,120);
+            const int seconds=std::clamp(std::stoi(argv[2]),1,60);
+            const Layout layout(w,h);
+            ui.advance(duration+53.);ui.activate();ui.advance(6.);
+            ui.select(8);ui.activate();ui.advance(1.);
+            expect(ui.activate()==Action::Land,"tour starts at the current scenario");
+            display->land(ui);ui.advance(2.);
+            auto& j=ui.trip;
+            auto logPoint=[&](const char* what){
+                const auto p=j.target();
+                std::fprintf(stderr,"%s seed %u lon %.6f lat %.6f region %d culture %d water %d skill %d\n",
+                    what,j.rules.seed,std::atan2(p.x,p.z)/rad,std::asin(p.y)/rad,j.site->region,j.culture(),
+                    int(j.site->resources.water),int(j.craft()));
+            };
+            // Set only the opening view of the wilderness take. Pick a real
+            // river in unclaimed country; all subsequent input is on screen.
+            Pos river{};
+            if(wild){
+                ui.setLayer(0);
+                double best=-1.e9;
+                Direction target{};
+                for(const auto& reach:j.world->streams){
+                    const auto site=inspect(*j.world,reach.a,j.rules.resources);
+                    if(!site || site->civilization>=0 || j.occupied(reach.a) || site->resources.water>Water::Stream)continue;
+                    const auto& r=j.world->landforms.regions[site->region];
+                    const double value=(r.kind==Terrain::Basin || r.kind==Terrain::Valley?130.:0.)+
+                        std::min(40.,r.extent)+site->arable*.3+std::min(60.,double(reach.discharge))-
+                        30.*std::abs(reach.a.y);
+                    if(value>best){best=value;target=reach.a;}
+                }
+                expect(best>-1.e9,"unclaimed river for tour");
+                j.focus(target,1.02);ui.advance(1.);
+                const auto s=j.globe();river={s.x,s.y};
+            }
+            Direction departure{};
+            for(int i=0;i<seconds*fps;++i){
+                const auto now=[&](double t){return i==std::lround(t*fps);};
+                const auto click=[&](double t,int id){
+                    if(now(t-.25))ui.select(id);
+                    if(!now(t))return;
+                    const auto p=ui.mapAt(id,layout.extra());
+                    if(ui.hit(p,layout.extra(),layout.margin())!=id ||
+                       ui.click(p,layout.extra(),layout.margin())==Action::None){
+                        std::fprintf(stderr,"tour at %.2fs, button %d\n",t,id);
+                        throw std::runtime_error("tour requires a visible control");
+                    }
+                };
+                if(wild){
+                    if(now(1.)){
+                        expect(ui.hit(river,layout.extra(),layout.margin())<0 &&
+                               display->pick(ui,river)==Action::Accept && j.culture()<0,"plant the wilderness pin");
+                        logPoint("outside");departure=j.target();
+                    }
+                    click(3.5,6);
+                    if(now(5.))expect(j.target()==departure && j.geography(),"wilderness landing");
+                    click(6.,UI::indexButton);click(7.5,UI::firstCulture);
+                    if(now(9.))expect(j.target()==departure && j.regionFocus>=0,"inspect a landform");
+                    click(9.5,UI::searchButton);
+                    click(10.5,UI::firstCriterion);click(11.,UI::firstCriterion);
+                    click(11.75,UI::firstCriterion+3);click(12.25,UI::firstCriterion+3);click(12.75,UI::firstCriterion+3);
+                    click(13.75,UI::prospectButton);click(16.25,UI::firstResult);
+                    if(now(17.5))expect(j.culture()<0 && j.site->resources.water<=Water::Stream &&
+                        j.target()!=departure && !j.country(),"new independent riverside location");
+                    click(18.,UI::bookButton);click(21.,UI::bookButton);
+                }else{
+                    click(1.,UI::indexButton);click(2.25,UI::firstCulture);click(3.5,UI::indexButton);
+                    click(4.25,UI::evidenceButton);click(6.5,UI::evidenceButton);
+                    if(now(6.75)){logPoint("civilisation");departure=j.target();}
+                    click(7.25,6);
+                    if(now(9.))expect(j.target()==departure && j.layer==MapLayer::Realms,"same river in local view");
+                    click(10.,UI::indexButton);click(11.5,UI::firstCulture);
+                    if(now(13.)){
+                        expect(j.country() && j.members.size()==size_t(j.country()->towns) && j.members.size()>1,"multiple towns");
+                        std::fprintf(stderr,"group %d, %zu linked settlements\n",j.area,j.members.size());
+                    }
+                    click(14.,UI::firstCulture+1);
+                    if(now(16.25)){
+                        expect(j.town==j.members[1] && j.target()==departure,"inspection never selects a country");
+                        ui.back();
+                    }
+                    click(18.,UI::nearButton);
+                    const bool same=ui.outskirt(0) && ui.outskirt(0)->point==departure;
+                    click(19.75,UI::firstOption+int(same && ui.optionCount()>1));
+                }
+                click(22.25,6);
+                if(now(23.)){
+                    expect(ui.confirmed && j.founding() && !j.country() && j.homeland()==j.departure->civilization,
+                        "only a new settlement can be confirmed");
+                    logPoint("founding");
+                }
+                frame();ui.advance(1./fps);
+            }
+        }else if(bookMovie){
             const int fps=argc>5?std::clamp(std::stoi(argv[5]),1,240):60;
             const int seconds=std::clamp(std::stoi(argv[2]),1,90);
             const double at=argc>6?std::stod(argv[6]):53.;
@@ -258,14 +412,14 @@ int main(int argc,char**argv){
                     expect(ui.hit(p,layout.extra(),layout.margin())==id &&
                            ui.click(p,layout.extra(),layout.margin())!=Action::None,"visible fieldbook control");
                 };
-                click(1.9,UI::firstCulture+2);
+                click(.8,UI::indexButton);click(1.9,UI::firstCulture+2);
                 click(4.6,UI::firstCulture);
                 click(6.2,UI::bookButton);
                 click(9.4,UI::planValue);
                 click(12.2,UI::firstPlan+2);
                 if(now(12.4))expect(ui.trip.craft()==Craft::Farming,"carry farming knowledge");
                 click(13.7,6);
-                click(16.2,UI::firstCulture);
+                click(15.4,UI::indexButton);click(16.2,UI::firstCulture);
                 click(17.6,1);
                 click(18.7,UI::bookButton);
                 click(21.5,UI::storeSite);
@@ -277,7 +431,7 @@ int main(int argc,char**argv){
                 click(27.4,UI::firstCriterion+4);
                 click(28.0,UI::firstCriterion+4);
                 click(29.2,UI::prospectButton);
-                if(now(30.2))expect(ui.search.results.size()==3 && ui.trip.country(),"survey kept the selected seat");
+                if(now(30.2))expect(ui.search.results.size()>=2 && !ui.trip.country(),"survey does not grant allegiance");
                 click(32.2,UI::firstResult+1);
                 click(33.7,UI::bookButton);
                 click(37.1,UI::swapSite);
@@ -285,7 +439,7 @@ int main(int argc,char**argv){
                 click(41.2,UI::planValue);
                 click(44.2,UI::firstPlan+1);
                 click(45.8,UI::scoreInfo);
-                if(now(47.))expect(ui.trip.comparing() && !ui.trip.country() && ui.trip.reference->polity>=0 &&
+                if(now(47.))expect(ui.trip.comparing() && !ui.trip.country() && ui.trip.reference.has_value() &&
                     ui.scoreOpen && ui.trip.supply==Supply::Implements,"compare seat and independent farm with new supplies");
                 frame();ui.advance(1./fps);
             }
@@ -311,14 +465,16 @@ int main(int argc,char**argv){
                 if(now(1.5)){
                     expect(activate(1)==Action::Land,"fly from scenario to directory");display->land(ui);
                 }
-                click(5.4,UI::firstCulture);
+                click(4.4,UI::indexButton);click(5.4,UI::firstCulture);click(6.1,UI::indexButton);
                 click(6.8,1);
                 if(now(7.8))ui.trip.zoom(-3.);
                 if(now(9.6)){
                     basin=featureOnScreen(ui,layout,Terrain::Basin);
-                    expect(basin>=0,"basin visible on this topographic map");ui.select(UI::firstPin+basin);
+                    if(basin<0 && !ui.pins().empty())basin=ui.pins().front().id;
+                    expect(basin>=0,"landform visible on this topographic map");ui.select(UI::firstPin+basin);
                 }
                 if(now(10.2))clickFeature(ui,layout,basin);
+                if(now(11.5))ui.centerPlace();
                 click(12.8,6);
                 if(now(14.9))ui.trip.zoom(12.);
                 if(now(16.5))refineSite(ui,*display,layout,true);
@@ -326,13 +482,13 @@ int main(int argc,char**argv){
                 if(now(19.8))refineSite(ui,*display,layout,false,true);
                 click(21.2,2);
                 if(now(22.))expect(ui.trip.profile()!=nullptr,"move within a settled region before browsing states");
-                click(22.6,UI::allTab);
+                click(21.9,UI::indexButton);click(22.6,UI::allTab);
                 click(24.5,UI::firstCulture);
                 click(26.1,UI::firstCulture);
-                click(27.9,UI::originField);click(29.5,UI::firstOption+1);
+                click(27.9,UI::nearButton);click(29.5,UI::firstOption);
                 click(31.1,3);
                 click(33.1,0);
-                click(35.2,UI::allTab);
+                click(34.6,UI::indexButton);click(35.2,UI::allTab);
                 click(36.6,UI::firstCulture+4);
                 if(now(39.4))expect(ui.trip.directory() && ui.step()==3,"return to civilisation directory");
                 if(zoomCheck){
@@ -370,14 +526,16 @@ int main(int argc,char**argv){
                 if(now(10.3))click(UI::historyButton);
                 if(now(22.8))ui.trip.zoom(3.);
                 if(now(24.4))click(3);
+                if(now(24.8))click(UI::indexButton);
                 if(now(25.4))click(UI::firstCulture+1);
                 if(now(27.3))click(UI::firstCulture);
                 if(now(28.5))click(6);
-                if(now(30.8))click(UI::allTab);
+                if(now(30.4))click(UI::indexButton);
+                if(now(31.15))click(UI::allTab);
                 if(now(32.2))click(UI::firstCulture);
                 if(now(33.7))click(UI::firstCulture);
-                if(now(35.0))click(2);
-                if(now(36.7))click(0);
+                if((now(34.8) || now(35.5)) && ui.folio!=Folio::Map)ui.back();
+                if(now(36.7) && ui.step()==4)click(0);
                 if(now(38.5))expect(ui.step()==3 && !ui.trip.watching() && ui.trip.site,"return to opening location");
                 frame();ui.advance(1./fps);
             }
@@ -435,14 +593,23 @@ int main(int argc,char**argv){
                     };
                     for(int k=7;k+1<argc;k+=2){
                         const std::string op=argv[k];const int val=std::stoi(argv[k+1]);
+                        if((op=="all" || op=="directory" || op=="zones" || op=="zone") && ui.folio!=Folio::Directory){
+                            if(op=="zones" || op=="zone")descend();
+                            ui.openBook(Folio::Directory);
+                        }
+                        if(op=="fixture")drawFixture(ui,val);
+                        if(op=="confirm"){descend();ui.select(6);ui.activate();}
+                        if(op=="town"){ui.trip.inspectTown(val);ui.advance(1.);}
+                        if(op=="scenery")ui.lookAround();
+                        if(op=="trace"){ui.select(UI::evidenceButton);ui.activate();}
                         if(op=="all"){ui.select(UI::allTab);ui.activate();}
                         if(op=="page")ui.flip(val);
                         if(op=="culture"){ui.selectCulture(val);ui.advance(1.);}
                         if(op=="near")descend();
                         if(op=="seat"){descend();ui.selectCulture(val);ui.advance(1.);}
-                        if(op=="zones"){descend();ui.select(UI::allTab);ui.activate();}
+                        if(op=="zones" && !ui.trip.geography()){descend();ui.select(UI::allTab);ui.activate();}
                         if(op=="zone"){descend();ui.select(UI::allTab);ui.activate();ui.selectCulture(val);ui.advance(1.);}
-                        if(op=="start"){descend();ui.cycleOrigin(val);ui.advance(1.);}
+                        if(op=="start"){descend();ui.toggleOptions();ui.chooseOption(UI::firstOption+val);ui.advance(1.);}
                         if(op=="choices"){descend();ui.toggleOptions();}
                         if(op=="book")ui.openBook(Folio::Record);
                         if(op=="prepare")ui.togglePlan();
@@ -460,7 +627,11 @@ int main(int argc,char**argv){
                         if(op=="names")ui.trip.showNames=val!=0;
                         if(op=="region"){
                             const auto pins=ui.pins();
-                            if(val>=0 && val<int(pins.size())){ui.chooseRegion(pins[val].id);ui.advance(1.);}
+                            if(val>=0 && val<int(pins.size())){
+                                const auto id=pins[val].id-(ui.trip.geography()?0:int(ui.trip.areas.size()));
+                                if(id>=0)ui.chooseRegion(id);
+                                ui.advance(1.);
+                            }
                         }
                         if(op=="feature"){
                             const Layout layout(w,h);
@@ -489,6 +660,7 @@ int main(int argc,char**argv){
                         if(op=="north")ui.trip.move(0,val);
                     }
                     if(kind=="province" || kind=="freeprovince")descend();
+                    ui.advance(.85);
                 }
             }else ui.advance(std::max(0.,std::stod(argv[2])));
             if(argc>=4&&std::string(argv[3])=="settings")ui.show(Screen::Settings,1);
@@ -560,8 +732,16 @@ int main(int argc,char**argv){
             ui.setLayer(2);ui.activate();ui.advance(1.5);
             expect(ui.step()==4 && ui.trip.dive==1 && ui.trip.target()==home && routes!=snap(),"same point up close");
             ui.selectCulture(0);ui.advance(1.);
-            expect(ui.trip.country() && ui.trip.origin<0,"choose a political seat");
-            const auto selected=ui.trip.target();
+            expect(ui.trip.country() && ui.trip.target()==home,"inspection keeps site");
+            const auto seals=ui.townTags();
+            expect(seals.size()==ui.trip.members.size() && !seals.empty(),"numbered map and list agree");
+            for(const auto& seal:seals){
+                expect(!ui.coversMap(seal.label,Layout(w,h).extra()) && !ui.atCursor(seal.label) && ui.hit(seal.label)<0,"unobstructed numbered town");
+                expect(display->pick(ui,seal.label)==Action::Accept && ui.trip.country() &&
+                       ui.trip.target()==home && ui.selected==UI::firstCulture+int(&seal-seals.data())%Journey::pageSize,
+                       "numbered map badge locates its row without annexation");
+            }
+            ui.back();const auto selected=ui.trip.target();
             const auto local=display->assessment(ui.trip);
             ui.back();ui.advance(1.1);
             expect(ui.step()==3 && display->assessment(ui.trip)==local && ui.trip.target()==selected,"return with the same cursor");

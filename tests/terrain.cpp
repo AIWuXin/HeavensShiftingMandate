@@ -46,7 +46,7 @@ struct Run {
     double missing(const Frame& pixels)const{
         unsigned total=0,holes=0;
         const auto s=j.globe();
-        const bool exposed=(j.dive>=.23 && j.dive<=.77) || j.watching();
+        const bool exposed=!j.sidebar || j.panel<.999 || (j.dive>=.23 && j.dive<=.77) || j.watching();
         int xmin=int(l.w),xmax=0,ymin=int(l.h),ymax=0;
         for(int y=0;y<int(l.h);y++)for(int x=0;x<int(l.w);x++){
             const auto point=l.logical(x+.5,y+.5);
@@ -95,6 +95,7 @@ struct Run {
         j.approachCountry();j.advance(.68,true);
         check(missing(frame(true))<.00005,"exposed map behind fading directory");
         j.advance(.82,true);j.zoom(12.);j.advance(1.5,true);
+        j.layer=MapLayer::Relief;
         const auto at=j.province;
         const auto first=frame(true);
         const auto start=local.stats();

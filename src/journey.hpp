@@ -79,9 +79,14 @@ struct CultureProfile {
     Craft craft{};
     void characterize(const WorldMap&,int resources);
 };
-struct Landmark {
-    FreeSite site;
-    int polity=-1,origin=-1;
+struct Landmark { FreeSite site; };
+// The entire decision handed to a future local-site picker. The observed
+// state, government and existing population have no part in this choice.
+struct Founding {
+    Direction point;
+    int homeland;
+    Craft craft;
+    Supply supply;
 };
 struct Estimate {
     int base{},land{},heritage{},supplies{};
@@ -106,10 +111,23 @@ struct Journey {
     Craft pioneer=Craft::Foraging;
     Supply supply=Supply::Grain;
     std::optional<Landmark> reference;
-    bool comparing()const{
-        return reference && site && (reference->site.point!=site->point || reference->polity!=area ||
-                                      reference->origin!=origin);
+    bool comparing()const{return reference && site && reference->site.point!=site->point;}
+    // A group brings its craft from the departure screen. A site describes
+    // the ground only; neither a comparison nor a survey grants allegiance.
+    std::optional<FreeSite> departure;
+    MapLayer departureLayer{};
+    bool departureNames=true;
+    int departurePage{};
+    bool departureAll{};
+    int homeland()const{return closeView && departure?departure->civilization:culture();}
+    bool occupied(Direction)const;
+    bool occupied()const{return site && occupied(site->point);}
+    std::optional<Founding> founding()const{
+        if(!closeView || !site || occupied())return {};
+        return Founding{target(),homeland(),craft(),supply};
     }
+    Orbit beforeHistory{};
+    bool sidebar=false;
     std::span<const Craft> crafts()const;
     Craft craft()const;
     Craft craftAt(const FreeSite&)const;
@@ -138,13 +156,19 @@ struct Journey {
     std::vector<int> nearby,landmarks;
     const std::vector<int>& districts()const;
     const std::vector<int>& zones()const;
+    bool terrainList()const{return closeView && (geography() || (byProvince && culture()<0));}
     int entries()const{return closeView?int((byProvince?zones():districts()).size()):listed();}
     int pageCount()const{return (entries()+pageSize-1)/pageSize;}
     int& pageIndex(){return closeView?localPage:listPage;}
     int pageIndex()const{return closeView?localPage:listPage;}
     void refreshLocal();
-    bool place(int polity,int option=-1);
-    bool setPoint(Direction,int polity,int option);
+    bool observe(int polity);
+    bool inspectTown(int index);
+    void clearObservation(){area=town=regionFocus=-1;members.clear();}
+    void fitGroup();
+    void frameCulture(int id);
+    int regionFocus=-1;
+    std::vector<int> members;
     bool visitZone(int id);
     void revealSelection();
     const Realms& atlas()const;
@@ -153,7 +177,8 @@ struct Journey {
     void chooseCulture(int index,bool center=true);
     bool mark(Direction);
     Direction target()const;
-    int area=-1,origin=-1;
+    // Area and town are a map inspection, never part of a founding site.
+    int area=-1,town=-1;
     double dive{};
     bool closeView=false;
     double replay=-1.;
@@ -162,8 +187,9 @@ struct Journey {
     int year()const{return scenarios[size_t(scenario)].year;}
     void viewHistory(){
         wheel.reset();
-        if(watching()){replay=-1.;layer=priorLayer;}
-        else{priorLayer=layer;layer=MapLayer::Realms;replay=0.;}
+        glide=1.;
+        if(watching()){replay=-1.;layer=priorLayer;region=beforeHistory;zoomTo=region.scale;}
+        else{beforeHistory=region;priorLayer=layer;layer=MapLayer::Realms;replay=0.;}
         paused=false;
     }
     void seek(double moment){
@@ -183,23 +209,8 @@ struct Journey {
         if(scale>0.)zoomTo=scale;
         glideTarget=lookAt(p,zoomTo);glide=0.;
     }
-    void approachCountry(){
-        if(!site)return;
-        wheel.reset();
-        closeView=true;glide=1.;dragging=false;waterNotice=0.;
-        province=lookAt(target(),std::max(1.,region.scale*.83));
-        zoomTo=province.scale;
-        byProvince=false;filter=-1;localPage=0;refreshLocal();
-    }
-    void retreat(){
-        wheel.reset();
-        closeView=false;dragging=false;glide=1.;zoomTo=region.scale;waterNotice=0.;
-        const auto f=region.frame(0.);
-        if(dot(f.center(),target())<.38 || std::abs(dot(f.right(),target()))*1540.*zoomTo>571.
-           || std::abs(dot(f.up(),target()))*1540.*zoomTo>202.)
-            region=lookAt(target(),zoomTo);
-        revealSelection();
-    }
+    void approachCountry();
+    void retreat();
     double age{},rewind{},skyTime{},page{},flight{},still{},tilt=15;
     bool returning{},ascending{},dragging{},editing{},pending{};
     uint32_t draft{};
@@ -305,7 +316,9 @@ struct Journey {
     void advance(double dt,bool inHistory){
         page=std::clamp(page+(inHistory?dt/.86:-dt/.64),0.,1.);
         waterNotice=std::max(0.,waterNotice-dt);
-        panel=mix(panel,watching()?0.:1.,1.-std::exp(-dt*11.));
+        panel=mix(panel,!watching() && sidebar?1.:0.,1.-std::exp(-dt*13.));
+        if(panel<.0001)panel=0.;
+        if(panel>.9999)panel=1.;
         if(watching() && !paused){
             replay+=dt*year()/11.;
             if(replay>year()+16.)viewHistory();
@@ -351,7 +364,7 @@ struct Journey {
     void move(double dx,double dy){
         wheel.reset();
         glide=1.;
-        if(flight<=0.){area=origin=-1;site.reset();} // explicit orbital pan chooses a new approach
+        if(flight<=0.){clearObservation();site.reset();} // explicit orbital pan chooses a new approach
         auto& view=closeView?province:(flight>=1.?region:orbit);
         view.drag(dx,dy,flight>=1.?0.:tilt,globe().scale);
         still=3.;

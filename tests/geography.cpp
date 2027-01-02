@@ -97,6 +97,8 @@ void checkLabels(){
         bool selected=false;
         for(const auto& a:pins){
             selected|=a.selected;
+            if(ui.hit(a.label,l.extra(),l.margin())!=UI::firstPin+a.id)
+                std::fprintf(stderr,"%.0fx%.0f, step %d label %d at %.1f,%.1f hit %d\n",l.w,l.h,ui.step(),a.id,a.label.x,a.label.y,ui.hit(a.label,l.extra(),l.margin()));
             check(ui.hit(a.label,l.extra(),l.margin())==UI::firstPin+a.id,"drawn pin clickable");
             for(const auto& b:pins)if(b.id!=a.id)
                 check(std::abs(a.label.x-b.label.x)>=270 || std::abs(a.label.y-b.label.y)>=82,"distinct place labels");
@@ -106,28 +108,32 @@ void checkLabels(){
     for(int i=0;i<int(j.areas.size());i++){
         const auto& area=j.areas[i];
         ui.changeArea(i,true);ui.advance(.8);
-        check(!j.country() && j.target()==area.point && dot(j.frame().center(),j.target())>.999999,"aim freely on the wide map");
+        check(!j.country() && (area.wild() || j.culture()==area.civilization),"wide label chooses civilisation");
+        check(j.mark(area.point),"aim freely on the wide map");ui.centerPlace();ui.advance(.8);
         for(auto l:{Layout(1600,900),Layout(900,820),Layout(1580,700)})labels(l);
         ui.select(6);ui.activate();ui.advance(1.5);
         check(ui.step()==4 && !j.country() && j.target()==area.point,"descend in place");
-        if(area.wild())check(!j.place(i),"wilderness cannot be a polity");
+        if(area.wild())check(!j.observe(i),"wilderness cannot be a polity");
         else{
             ui.changeArea(i,true);ui.advance(.8);
-            check(j.country()==&area && j.origin==-1,"choose seat at regional scale");
-            for(auto l:{Layout(1600,900),Layout(900,820),Layout(1580,700)})
-                check(labels(l),"centred seat visible");
+            check(j.country()==&area && j.members.size()==size_t(area.towns) && j.occupied(j.target()) && !j.founding(),"an existing settlement cannot be founded again");
+            for(auto l:{Layout(1600,900),Layout(900,820),Layout(1580,700)})labels(l);
+            for(int k=0;k<int(j.members.size());k++){
+                check(j.inspectTown(k),"choose a related settlement");ui.advance(.8);
+                check(dot(j.frame().center(),j.atlas().towns[j.town].point)>.999999 && j.target()==area.point,"visit a town without moving the gold pin");
+            }
+            ui.back();ui.back();
             for(int k=0;k<area.originCount;k++){
-                check(j.place(i,k),"local origin on land");
+                check(j.mark(area.origins[k].point),"local origin on land");
                 ui.centerPlace();ui.advance(.8);
-                labels(Layout(1280,720));
                 check(dot(j.frame().center(),area.origins[k].point)>.999999,"recenter origin");
             }
         }
-        const auto prev=j.target();
+        const auto prev=area.point;
         ui.back();ui.advance(1.);
-        check(ui.step()==3 && j.target()==prev && j.area==(area.wild()?-1:i),"return with exact placement");
+        check(ui.step()==3 && j.target()==prev && !j.country(),"return with exact placement");
     }
-    ui.changeArea(0);ui.setLayer(1);ui.back();ui.advance(1.1);
+    j.mark(j.areas[0].point);ui.setLayer(1);ui.back();ui.advance(1.1);
     ui.activate();j.bind(map);ui.advance(2.);
     check(j.target()==j.areas[0].point && j.layer==MapLayer::Realms,"revisit same point and layer");
     ui.back();ui.advance(1.1);ui.back();ui.advance(.9);

@@ -118,6 +118,7 @@ void Presentation::mapControls(const UI& ui,double d){
         const auto markAlpha=a*smooth(.63,.91,j.flight);
         leaders_.clear();
         for(auto& pin:labels){
+            if(pin.id>=int(j.areas.size()))continue;
             const auto p=pin.anchor,end=pin.label;
             const double dx=end.x-p.x,dy=end.y-p.y;
             const double t=std::min(1.,std::min(110./std::max(1.,std::abs(dx)),29./std::max(1.,std::abs(dy))));
@@ -129,15 +130,23 @@ void Presentation::mapControls(const UI& ui,double d){
         for(const auto& pin:labels){
             const bool over=ui.selected==UI::firstPin+pin.id;
             const auto b=pin.label;
+            if(pin.id>=int(j.areas.size())){
+                const auto& region=j.world->landforms.regions[pin.id-j.areas.size()];
+                const bool hot=over || pin.selected;
+                put(hot?art::RegionChosen:art::MapNameShade,b.x,b.y,219,54,markAlpha*(hot?.89:.64));
+                naturalName(region,b.x,b.y,markAlpha*(hot?1.:.84));
+                continue;
+            }
             const auto& area=j.areas[pin.id];
             if(over)image(art::GoldGlow,b.x,b.y,326,markAlpha*.58);
             put(pin.selected?art::RegionChosen:art::RegionLabel,b.x,b.y,294,65,markAlpha);
             if(local)image(art::StateSeal[j.seals[pin.id]],b.x-87,b.y,45,markAlpha);
-            else if(pin.selected)image(art::Marker,b.x-106,b.y,32,markAlpha);
             const double intensity=markAlpha*(pin.selected || over?1.:.90);
             if(!local && area.civilization>=0){
-                regionRoot(j.atlas().civilizations[area.civilization].name,b.x-43,b.y,intensity);
-                word(art::DomainName,b.x+54,b.y,intensity);
+                for(const auto& c:j.cultures)if(c.id==area.civilization)
+                    image(art::Insignia[c.emblem],b.x-105,b.y,60,intensity);
+                regionRoot(j.atlas().civilizations[area.civilization].name,b.x-26,b.y,intensity);
+                word(art::DomainName,b.x+71,b.y,intensity);
             }else stateName(area,b.x+(local?17:0),b.y,intensity);
         }
     }
@@ -154,6 +163,8 @@ void Presentation::mapControls(const UI& ui,double d){
         }
         put(art::RegionLabel,276,861.+top,477,53,d*.78);
         image(art::HistoryLinks,276,861.+top,396,d);
+        chronicleBar(ui,UI::row(ui.screen,UI::historyButton,top).y,top,a);
+        return;
     }
     const auto bar=UI::row(ui.screen,2,top);
     put(art::LayerBar,bar.x,bar.y,638,77,d);
@@ -161,7 +172,8 @@ void Presentation::mapControls(const UI& ui,double d){
         const auto at=UI::row(ui.screen,i+1,top);
         const bool hovered=ui.selected==i+1,active=i==layer;
         if(active || hovered)put(art::GoldGlow,at.x,at.y,329,142,d*(active?.46:.28));
-        image(icons[i],at.x,at.y,157,d*(active||hovered?1.:.79));
+        if(i==1 && !local)word(art::CultureLayer,at.x,at.y,d*(active||hovered?1.:.79));
+        else image(icons[i],at.x,at.y,157,d*(active||hovered?1.:.79));
         if(active){
             image(art::Spark,at.x,at.y+37,11,d);
             put(art::Rule,at.x,at.y+36,169,6,d);
@@ -175,6 +187,7 @@ void Presentation::mapControls(const UI& ui,double d){
         if(ui.chooser)optionPanel(ui,a);
         if(ui.preparing)preparationPanel(ui,a);
         if(ui.scoreOpen)scorePanel(ui,a);
+        if(ui.confirmed)foundingPanel(ui,a);
     }
 }
 }

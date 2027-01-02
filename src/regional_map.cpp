@@ -247,7 +247,10 @@ struct RegionalMap::Impl {
     }
     void update(Renderer& gpu,const Camera& view,const Camera* forecast,double clock,bool wait){
         using namespace std::chrono;
-        const auto deadline=steady_clock::now()+microseconds(1850);
+        // Cover the folded map before spending the normal upload budget
+        // on finer levels. This also covers a cold ultrawide descent.
+        const bool warming=lookup.size()<125;
+        const auto deadline=steady_clock::now()+microseconds(warming?3400:1850);
         unsigned sent=0;
         for(;;){
             const auto needed=tiles.plan(view,maxJobs,wait?nullptr:forecast);
@@ -276,7 +279,7 @@ struct RegionalMap::Impl {
                     return a.job.request.cell.level<b.job.request.cell.level;
                 });
             }
-            while(wait || (sent<6 && (!sent || steady_clock::now()<deadline))){
+            while(wait || (sent<(warming?10u:6u) && (sent<(warming?7u:1u) || steady_clock::now()<deadline))){
                 Result r;
                 {
                     std::unique_lock lock(mutex);
@@ -295,7 +298,7 @@ struct RegionalMap::Impl {
                         auto old=lookup.find(entry.cell.key());
                         if(old!=lookup.end() && old->second==slot)lookup.erase(old);
                     }
-                    entry={task.cell,wait?clock-1.:clock};
+                    entry={task.cell,wait || task.cell.level==firstLevel?clock-1.:clock};
                     lookup[task.cell.key()]=slot;
                 });
                 changed=true;
@@ -313,12 +316,11 @@ struct RegionalMap::Impl {
         const bool approaching=j.flight<1 && !j.ascending;
         if(approaching && j.descent()<.84){
             view=j.region.frame(0.);projected.scale=1540.*j.region.scale;
-            projected.x=1219.;projected.y=500.;
+            projected.x=960.;projected.y=500.;
         }
         // During the flight both directories fade out. Cover the exposed
         // western side all the way to the bezel, including on the way back.
-        const bool full=j.watching() || j.panel<.999 || (j.dive>0. && j.dive<1.) ||
-                        (j.descent()>=.84 && j.flight<1.);
+        const bool full=!j.sidebar || j.watching() || j.panel<.999 || j.flight<1. || (j.dive>0. && j.dive<1.);
         const bool pullback=!wait && !j.closeView && j.dive>0. && j.dive<1.;
         const auto camera=planningCamera(l,view,projected,full,false,pullback);
         std::optional<Camera> predicted;
@@ -375,7 +377,7 @@ struct RegionalMap::Impl {
             if(dot(center,f.center()) < -half || std::abs(cx-l.w/2+r*dot(center,f.right()))>l.w/2+half*r ||
                std::abs(cy-l.h/2-r*dot(center,f.up()))>l.h/2+half*r)continue;
             const auto& page=resident[patch.slot];
-            const double weight=(wait?1.:smooth(0.,.19,j.skyTime-page.born))*(1.-patch.parent_weight);
+            const double weight=source.level==firstLevel?1.:(wait?1.:smooth(0.,.19,j.skyTime-page.born))*(1.-patch.parent_weight);
             if(weight<.999 && source.level>firstLevel){
                 if(const auto parent=lookup.find(source.parent().key());parent!=lookup.end()){
                     const auto& old=resident[parent->second];

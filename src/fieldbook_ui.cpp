@@ -233,7 +233,7 @@ void Presentation::searchPanel(const UI& ui,double a){
         if(!p.ore)word(art::NoneKnown,282,y+17,a*.8);
         else for(int k=0,slot=0;k<int(Mineral::Count);k++)if(p.resources.mines[k])
             image(art::Vein[k],282.+(slot++-(p.resources.kinds()-1)*.5)*29.,y+17,31,a);
-        image(grades[Difficulty{score}.level()],402,y-16,91,a);mapNumber(score,477,y-16,a);
+        image(grades[Difficulty{score}.level()],428,y-16,91,a);
         if(p.civilization>=0){
             regionRoot(j.atlas().civilizations[p.civilization].name,395,y+17,a,true);
             word(art::GroupSuffix,460,y+17,a);
@@ -284,7 +284,8 @@ void Presentation::preparationPanel(const UI& ui,double a){
     const auto first=ui.mapAt(UI::firstPlan,layout_.extra());
     const auto count=ui.planCount();
     const double y=first.y-72.;
-    folioFrame(first.x,y+count*36,752,(count+1)*72.+6.,a);
+    folioFrame(first.x,y+count*36.-23.,752,(count+1)*72.+52.,a);
+    word(art::OldCraft,first.x,y-51.,a);
     word(near?art::CargoHeading:art::HeritageHeading,1294,y,a);
     word(art::AfterChoice,1776,y,a);
     auto rating=j.estimate(site);
@@ -300,8 +301,7 @@ void Presentation::preparationPanel(const UI& ui,double a){
         if(i==ui.planIndex())image(art::Marker,1163,pos.y,23,a);
         word(near?art::Cargo[choice]:art::Heritage[choice],1249,pos.y,a);
         word(near?art::CargoUse[choice]:art::Knowhow[choice],1503,pos.y,a);
-        image(grades[Difficulty{rating.score()}.level()],1747,pos.y,91,a);
-        mapNumber(rating.score(),1833,pos.y,a);
+        image(grades[Difficulty{rating.score()}.level()],1776,pos.y,91,a);
     }
 }
 void Presentation::scorePanel(const UI& ui,double a){

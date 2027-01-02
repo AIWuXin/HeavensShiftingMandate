@@ -6,7 +6,7 @@
 namespace mandate {
 namespace {
 const CultureProfile* owner(const Journey& j,const FreeSite& site){
-    for(const auto& c:j.cultures)if(c.id==site.civilization)return &c;
+    for(const auto& c:j.cultures)if(c.id==(j.closeView && j.departure?j.homeland():site.civilization))return &c;
     return nullptr;
 }
 }
@@ -58,7 +58,7 @@ void CultureProfile::characterize(const WorldMap& map,int resources){
 }
 
 std::span<const Craft> Journey::crafts()const{
-    if(const auto* group=profile())return group->traditions;
+    if(site)if(const auto* group=owner(*this,*site))return group->traditions;
     static constexpr std::array outside{Craft::Foraging,Craft::Farming};
     return outside;
 }
@@ -72,7 +72,8 @@ Craft Journey::craftAt(const FreeSite& place)const{
 void Journey::changeCraft(int delta){
     const auto options=crafts();
     const auto n=int(options.size());
-    auto& current=rank()<0?pioneer:cultures[rank()].craft;
+    auto& current=homeland()<0?pioneer:std::find_if(cultures.begin(),cultures.end(),
+        [&](const auto& c){return c.id==homeland();})->craft;
     const int index=int(std::find(options.begin(),options.end(),current)-options.begin());
     current=options[(index+delta%n+n)%n];
 }
@@ -117,14 +118,14 @@ Estimate Journey::estimate(const FreeSite& place)const{
 }
 bool Journey::remember(){
     if(!closeView || !site)return false;
-    reference=Landmark{*site,area,origin};
+    reference=Landmark{*site};
     return true;
 }
 bool Journey::exchangeSites(){
     if(!closeView || !site || !reference)return false;
     const auto restore=*reference;
-    const Landmark current{*site,area,origin};
-    if(!setPoint(restore.site.point,restore.polity,restore.origin))return false;
+    const Landmark current{*site};
+    if(!mark(restore.site.point))return false;
     reference=current;
     focus(target());return true;
 }

@@ -6,7 +6,7 @@ const {spawn,execFileSync}=require('node:child_process');
 const {pipeline}=require('node:stream/promises');
 const fs=require('node:fs'),path=require('node:path');
 process.chdir(path.resolve(__dirname,'..'));
-const exe='out/build/Release/title_review.exe',w='1920',h='1080',fps='60';
+const exe='out/build/Release/title_review.exe',w='1920',h='1080',fps=process.argv.includes('--tours')?'30':'60';
 const opts={windowsHide:true,maxBuffer:32*1024*1024};
 const raw=['-hide_banner','-v','error','-y','-f','rawvideo','-pixel_format','rgba',
            '-video_size',w+'x'+h,'-framerate',fps,'-i','pipe:0'];
@@ -35,11 +35,22 @@ async function capture(name,at,len,command='--journey',offset=0){
 }
 async function run(){
   fs.mkdirSync('dist',{recursive:true});fs.mkdirSync('out/checks',{recursive:true});
+  if(process.argv.includes('--fixtures')){
+    ['Many','Strong','One','Unknown'].forEach((kind,i)=>{
+      still('Fixture'+kind,6,'rivers',53,'fixture',i);
+    });
+    return;
+  }
+  if(process.argv.includes('--tours')){
+    await capture('RiverKingdom',53,25,'--atlas-tour',10);
+    await capture('WildRiver',53,25,'--wild-tour',10);
+    return;
+  }
   if(process.argv.includes('--fieldbook') || (!process.argv.includes('--selection') && !process.argv.includes('--shanhe'))){
     // Inspect the coast, return to the river civilisation, choose farming
-    // and compare a ruler's seat with a free start using the same loadout.
+    // and compare two prospective new sites using the same loadout.
     const group=['culture',2,'culture',0];
-    const country=[...group,'plan',2,'seat',0];
+    const country=[...group,'plan',2,'near',1,'layer',0];
     const search=[...country,'remember',1,'search',11103];
     const comparison=[...search,'result',1,'book',1];
     still('CultureRecord',6,'directory',53,...group,'book',1);
@@ -55,12 +66,12 @@ async function run(){
     if(process.argv.includes('--fieldbook'))return;
   }
   if(process.argv.includes('--selection') || !process.argv.includes('--shanhe')){
-    still('Civilizations',6,'directory');
+    still('Civilizations',6,'directory',53,'directory',1);
     still('AllCivilizations',6,'directory',53,'all',1);
     still('FreePlacement',6,'relief',53,'lens',-3);
     const basin=['lens',-3,'feature',1];
     still('Basin',6,'relief',53,...basin);
-    still('BasinClose',6,'relief',53,...basin,'near',1,'lens',12);
+    still('BasinClose',6,'relief',53,...basin,'place',1,'near',1,'layer',0,'lens',12);
     still('FreeProvince',6,'relief',53,...basin,'place',1,'near',1,'lens',4);
     still('ProvinceList',6,'province',53,'layer',1,'zones',1);
     still('SeatOptions',6,'province',53,'layer',1,'zone',0);
@@ -72,7 +83,7 @@ async function run(){
     still('OuterLandmarks',6,'province',53,'choose',0,'layer',0,'zones',1);
     const sparse=[0,64964406,1,4,2,1,3,-1,4,-1,5,-1,6,10];
     const dense=[0,92898435,1,-6,2,2,3,1,5,1,6,-5];
-    still('NoCivilizations',6,'directory',53,...sparse);
+    still('NoCivilizations',6,'directory',53,...sparse,'directory',1);
     still('ManyCivilizations',6,'directory',53,...dense,'all',1,'culture',12);
     still('FewestCivilizations',6,'realms',53,...sparse,'year',200);
     still('MostCivilizations',6,'realms',53,...dense,'year',200);

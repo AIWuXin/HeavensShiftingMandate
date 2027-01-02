@@ -15,7 +15,7 @@ void Journey::zoomAt(double steps,Pos at){
     // wheel step. The selected gold pin is independent of the zoom pivot.
     if(glide<1.){glide=1.;zoomTo=closeView?province.scale:region.scale;}
     zoom(steps);
-    if(flight!=1. || ascending || watching() || dragging || panel<.999)return;
+    if(flight!=1. || ascending || watching() || dragging)return;
     if(const auto point=directionAt(at))wheel=WheelAnchor{*point,at};
 }
 void Journey::followWheel(){
@@ -59,19 +59,21 @@ const std::vector<int>& Journey::districts()const{
     return nearby;
 }
 const std::vector<int>& Journey::zones()const{
-    if(const auto* g=profile())return g->provinces;
+    if(!terrainList())if(const auto* g=profile())return g->provinces;
     return landmarks;
 }
 void Journey::refreshLocal(){
     if(!site)return;
+    if(geography())byProvince=true;
     const auto p=target();
-    if(culture()<0){
+    if(culture()<0 || geography()){
         filter=-1;nearby.clear();landmarks.clear();
         // Include independent seats and frontier neighbours of any culture.
         // The list describes proximity. It does not confer ownership.
         std::vector<std::pair<double,int>> sorted;
         std::vector<double> distance(areas.size(),2.);
         for(int t=0;t<int(atlas().towns.size());t++){
+            if(atlas().affiliation[t]<0)continue;
             auto& best=distance[atlas().affiliation[t]];
             best=std::min(best,-dot(p,atlas().towns[t].point));
         }
@@ -89,58 +91,140 @@ void Journey::refreshLocal(){
         for(auto item:sorted)landmarks.push_back(item.second);
     }else if(zone()!=filter)filter=-1;
     const auto& list=byProvince?zones():districts();
-    const auto id=byProvince?(culture()<0?site->region:zone()):area;
+    const auto id=byProvince?(terrainList()?site->region:zone()):area;
     const auto match=std::find(list.begin(),list.end(),id);
     localPage=match==list.end()?0:int(match-list.begin())/pageSize;
 }
-bool Journey::setPoint(Direction p,int polity,int option){
+bool Journey::mark(Direction p){
     if(!world || rules!=areaRules)return false;
     auto chosen=inspect(*world,p,rules.resources);
     if(!chosen){waterNotice=1.65;return false;}
-    const auto old=culture();
-    site=chosen;waterNotice=0.;area=polity;origin=option;
-    if(polity>=0){
-        // A remote approach to a named seat remains a choice of that
-        // polity. A free click on the very same ground has no allegiance.
-        site->civilization=areas[polity].civilization;
-        site->province=areas[polity].province;
-    }
+    const int old=culture();
+    clearObservation();
+    site=chosen;waterNotice=0.;
     if(old!=culture()){
-        filter=-1;byProvince=false;
-        revealSelection();
+        filter=-1;byProvince=closeView && geography();
+        if(!closeView)revealSelection();
     }
     if(closeView)refreshLocal();
     return true;
 }
-bool Journey::mark(Direction p){return setPoint(p,-1,-1);}
-bool Journey::place(int polity,int option){
-    if(!closeView || polity<0 || polity>=int(areas.size()))return false;
-    const auto& a=areas[polity];
-    if(a.wild() || option>=a.originCount || option< -1)return false;
-    const auto before=byProvince;byProvince=false;
-    if(setPoint(option<0?a.point:a.origins[option].point,polity,option))return true;
-    byProvince=before;return false;
+bool Journey::occupied(Direction p)const{
+    // No inferred border or exclusion radius. Only the settlement anchors
+    // themselves are occupied at this scale. A precise camp comes later.
+    for(const auto& t:atlas().towns)if(dot(t.point,p)>1.-1e-12)return true;
+    return false;
+}
+void Journey::approachCountry(){
+    if(!site || closeView)return;
+    departure=site;departureLayer=layer;departureNames=showNames;
+    departurePage=listPage;departureAll=allCultures;
+    clearObservation();
+    wheel.reset();closeView=true;glide=1.;dragging=false;waterNotice=0.;
+    const auto* home=profile();
+    layer=home && !home->districts.empty()?MapLayer::Realms:MapLayer::Relief;
+    province=lookAt(target(),std::clamp(region.scale*.83,.70,1.15));
+    zoomTo=province.scale;
+    byProvince=geography();filter=-1;localPage=0;refreshLocal();
+}
+void Journey::retreat(){
+    wheel.reset();clearObservation();
+    closeView=false;dragging=false;glide=1.;zoomTo=region.scale;waterNotice=0.;
+    if(departure){
+        site=departure;layer=departureLayer;showNames=departureNames;
+        listPage=departurePage;allCultures=departureAll;departure.reset();
+    }
+    byProvince=false;filter=-1;
+}
+
+// Enclose associated settlements in a common north-up spherical frame.
+// Average unit vectors, never longitudes (a group can straddle the seam).
+static Orbit fitted(std::span<const Direction> pts,double radius,double maximum){
+    Direction axis{};
+    for(auto p:pts)axis=axis+p;
+    axis=dot(axis,axis)>1.e-8?unit(axis):pts.front();
+    double best=0.;Direction center=axis;
+    for(int pass=0;pass<5;pass++){
+        const meridian::planet::Frame f(axis);
+        double l=0.,r=0.,t=0.,b=0.;
+        for(const auto p:pts){
+            l=std::min(l,dot(p,f.right()));r=std::max(r,dot(p,f.right()));
+            t=std::min(t,dot(p,f.up()));b=std::max(b,dot(p,f.up()));
+        }
+        const auto scale=std::min({maximum,520./(radius*std::max({.001,-l,r})),
+                                        225./(radius*std::max({.001,-t,b}))});
+        if(scale>best){best=scale;center=axis;}
+        axis=unit(axis+f.right()*((l+r)*.5)+f.up()*((b+t)*.5));
+    }
+    return Journey::lookAt(center,std::max(1.e3/radius,best));
+}
+void Journey::frameCulture(int id){
+    if(id<0)return;
+    std::vector<Direction> pts{target()};
+    for(size_t i=0;i<atlas().towns.size();++i){
+        const auto p=atlas().towns[i].point;
+        if(atlas().affiliation[i]>=0 && areas[atlas().affiliation[i]].civilization==id && dot(target(),p)>.83)pts.push_back(p);
+    }
+    const auto frame=fitted(pts,regionalScale,1.);
+    focus(frame.frame(0.).center(),std::max(.70,frame.scale));
+}
+void Journey::fitGroup(){
+    if(members.empty())return;
+    std::vector<Direction> pts;
+    for(auto i:members)pts.push_back(atlas().towns[i].point);
+    const auto frame=fitted(pts,regionalScale*provinceRatio,1.32);
+    focus(frame.frame(0.).center(),frame.scale);town=-1;
+}
+bool Journey::observe(int polity){
+    if(!closeView || polity<0 || polity>=int(areas.size()) || areas[polity].wild())return false;
+    clearObservation();area=polity;
+    const auto& data=atlas();
+    for(int i=0;i<int(data.towns.size());++i)if(data.affiliation[i]==area)members.push_back(i);
+    std::stable_sort(members.begin(),members.end(),[&](int a,int b){
+        const auto seat=areas[area].town;
+        if((a==seat)!=(b==seat))return a==seat;
+        return data.towns[a].population>data.towns[b].population;
+    });
+    fitGroup();
+    return true;
+}
+bool Journey::inspectTown(int index){
+    if(!closeView || index<0 || index>=int(members.size()))return false;
+    town=members[index];
+    focus(atlas().towns[town].point,1.72);return true;
 }
 bool Journey::visitZone(int id){
     if(!closeView || std::find(zones().begin(),zones().end(),id)==zones().end())return false;
-    const bool outer=culture()<0;
-    const auto p=outer?world->landforms.regions[id].anchor:areas[atlas().provinces[id].seat].point;
-    if(!mark(p))return false;
-    byProvince=false;filter=outer?-1:id;localPage=0;
-    focus(p);return true;
+    const bool outer=terrainList();
+    clearObservation();localPage=0;
+    if(outer){
+        regionFocus=id;
+        focus(world->landforms.regions[id].anchor,1.36);
+    }else{
+        byProvince=false;filter=id;
+        const auto& z=atlas().provinces[id];
+        std::vector<Direction> centers;
+        for(int member:z.members)centers.push_back(areas[member].point);
+        const auto frame=fitted(centers,regionalScale*provinceRatio,1.1);
+        focus(frame.frame(0.).center(),frame.scale);
+    }
+    return true;
 }
 void Journey::chooseCulture(int index,bool center){
     if(closeView || index<0 || index>=int(cultures.size()))return;
     const auto& g=cultures[index];
     const auto& seat=areas[g.districts.front()];
-    if(culture()!=g.id || country()){
-        // Start on accessible land near the heart. No nation has yet
-        // been chosen. Selecting a highlighted group simply returns home.
-        mark(seat.origins[0].point);
-        if(culture()!=g.id)mark(seat.point);
+    // Both the map label and the register take an explicit choice to the
+    // same heartland, even if the initial orbital approach was far away.
+    // Prefer nearby vacant land that really is part of this culture.
+    bool found=false;
+    for(int k=0;k<seat.originCount && !found;k++){
+        const auto p=seat.origins[k].point;
+        found=!occupied(p) && mark(p) && culture()==g.id;
     }
+    if(!found)mark(seat.point);
     revealSelection();
-    if(center)focus(target(),1.);
+    if(center)frameCulture(g.id);
 }
 Direction Journey::target()const{
     return site?site->point:region.frame(0.).center();
@@ -153,7 +237,7 @@ void Journey::bind(std::shared_ptr<const WorldMap> snapshot){
     const auto& census=atlas();
     areas=census.countries;
     areaRules=rules;
-    glide=1.;dive=0.;closeView=false;replay=-1.;waterNotice=0.;
+    departure.reset();clearObservation();glide=1.;dive=0.;closeView=false;replay=-1.;waterNotice=0.;
     if(!same){
         reference.reset();
         if(!previous){pioneer=Craft::Foraging;supply=Supply::Grain;}
@@ -233,7 +317,7 @@ void Journey::bind(std::shared_ptr<const WorldMap> snapshot){
             devices(c.districts,seals,name*11+3);
             devices(c.provinces,banners,name*7);
         }
-        area=origin=-1;site.reset();filter=-1;byProvince=false;localPage=0;
+        clearObservation();site.reset();filter=-1;byProvince=false;localPage=0;
         layer=MapLayer::Trade;
         const int suggested=census.recommend(heading);
         if(previous)mark(previous->point);
@@ -255,7 +339,7 @@ void Journey::bind(std::shared_ptr<const WorldMap> snapshot){
             else if(!land.priority.empty())mark(land.regions[land.priority.front()].anchor);
         }
     }
-    panel=1.;
+    panel=0.;
     revealSelection();
     if(site)aim(target());
 }

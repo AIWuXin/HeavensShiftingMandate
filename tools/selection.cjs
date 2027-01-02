@@ -40,13 +40,13 @@ module.exports=({art,text,pathLine,d,arc,gradient,lettering,label})=>{
   type('SortHint','主要文明区列于前',454,33,1,dim);
   type('CultureTitle','文明区',224,55,4,gold);
 
-  type('ChooseOrigin','落脚处',178,39,3,gold);
+  type('ChooseOrigin','附近空地',178,39,3,gold);
   type('NoCivilizations','尚无文明区  ·  可自由选址',565,34,1,gold);
   type('SeatLocation','首邑所在',202,36,2,dim);
   type('PageSlash','/',42,37,0,dim,'Georgia');
   type('SeatFocus','定位落点',232,39,3,cream);
   type('HomeHint','Home',117,33,0,gold,'Georgia');
-  type('MoveHelp','点陆地选址  ·  可拖动金标',540,34,1,cream);
+  type('MoveHelp','点陆地或拖动金标',305,32,1,dim);
   type('NoRegion','文明区外',228,48,3,gold);
   type('ProvinceWord','州',66,54,0,cream);
   type('SeatUnit','邑',61,38,0,dim);
@@ -56,7 +56,7 @@ module.exports=({art,text,pathLine,d,arc,gradient,lettering,label})=>{
   type('ZoneList','诸州',120,39,2,cream);
   type('NeighbourList','附近势力',212,39,2,cream);
   type('LandList','邻近地域',212,39,2,cream);
-  type('StateHint','选择势力或直接点选陆地',528,33,1,dim);
+  type('StateHint','点旗察看，点空地落标',528,33,1,dim);
   type('AreaHint','选择一州  ·  查看当地诸邦',518,33,1,dim);
   type('EmptySeats','近旁未见聚落',348,39,2,cream);
   type('NoClaim','可直接在地图上选择落点',546,34,1,dim);
@@ -65,7 +65,7 @@ module.exports=({art,text,pathLine,d,arc,gradient,lettering,label})=>{
   type('DomainName','文明区',199,48,2,cream);
   type('NoShelter','此地远离各邦，可在九州继续选点。',779,37,1,dim);
   type('LocalShelter','此处在文明区外，仍有集市可达。',779,37,1,dim);
-  type('SeatHelp','点选城邑或左侧名单可选择势力',705,33,1,dim);
+  type('SeatHelp','点选城邑或左侧名单可察看势力',705,33,1,dim);
   type('ZoneHelp','左侧可选势力，点陆地可自行选址',695,33,1,dim);
   type('LandHint','选择地域，移至当地察看',546,33,1,dim);
   type('OuterHelp','可循地势寻一处落脚地',490,34,1,dim);
@@ -79,7 +79,7 @@ module.exports=({art,text,pathLine,d,arc,gradient,lettering,label})=>{
   type('FertileZone','宜耕低地',211,37,3,dim);
   type('NextMarket','可达',115,37,2,dim);
   type('IsolatedLand','附近未通商路',302,37,2,dim);
-  type('ChartHelp','点地名放大  ·  点陆地选址',550,35,1,cream);
+  type('ChartHelp','点地名察看  ·  点陆地落标',550,35,1,cream);
   for(const s of ['G'])type('Hotkey'+s,s,53,32,0,cream,'Georgia');
   // Raised silk, edge thread and subtle alternating stitches.
   art('DirectoryInk',391,220,(g,w,h)=>{

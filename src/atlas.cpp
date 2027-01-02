@@ -49,16 +49,19 @@ void Presentation::mapScene(const UI& ui,double amount){
     const auto s=j.globe();
     const double h=layout_.h/layout_.scale,w=layout_.w/layout_.scale;
     const auto& m=globe_.map();
-    const auto& atlas=m.realms(j.rules.resources);
+    const auto& atlas=j.world?j.atlas():m.realms(j.rules.resources);
     const auto& areas=atlas.countries;
     const bool country=j.layer==MapLayer::Realms;
     const bool trade=j.layer==MapLayer::Trade;
     const bool land=j.layer==MapLayer::Relief;
     const auto time=j.skyTime;
     const bool past=j.watching();
-    const int culture=past?-1:j.culture();
+    const int culture=past?-1:j.closeView?j.culture():ui.highlightedCulture();
+    const double reveal=past?0.:smooth(.30,.88,j.dive);
+    const bool tracing=!past && !j.closeView && ui.evidence && j.profile();
+    const bool watchingState=j.closeView && j.country() && ui.folio==Folio::Towns;
     const auto sameCulture=[&](int town){
-        return town>=0 && culture>=0 && areas[atlas.affiliation[town]].civilization==culture;
+        return town>=0 && culture>=0 && atlas.affiliation[town]>=0 && areas[atlas.affiliation[town]].civilization==culture;
     };
     const int year=past?std::min(atlas.years,int(j.replay)):atlas.years;
     const auto appear=[&](const Settlement& town){
@@ -68,9 +71,9 @@ void Presentation::mapScene(const UI& ui,double amount){
     const auto visible=[&](Pos p,double pad=85.){return std::abs(p.x-960)<w*.5+pad && std::abs(p.y-540)<h*.5+pad;};
     auto project=[&](Direction p){return Pos{s.x+s.scale*dot(p,f.right()),s.y-s.scale*dot(p,f.up())};};
     auto facing=[&](Direction p){return smooth(.21,.56,dot(f.center(),p));};
-    put(art::MapWash,960,540,w+2,h+2,amount*(trade?.34:country?.41:.112));
+    put(art::MapWash,960,540,w+2,h+2,amount*mix(land?.10:.28,land?.16:.41,reveal));
     put(art::MapFog,960,540,w+2,h+2,amount*.86);
-    if(country){
+    if(country && (!j.closeView || past)){
         for(size_t i=0;i<atlas.towns.size();i++){
             const int group=atlas.affiliation[i];
             if(group<0)continue;
@@ -103,7 +106,7 @@ void Presentation::mapScene(const UI& ui,double amount){
             put(fires[hue],p.x,p.y,r,r*.75,a*blend);
         }
     }
-    if(land || (!past && j.closeView && ui.folio!=Folio::Directory)){
+    if(!ui.scenery && ((land && j.closeView) || (tracing && j.profile()->type==Livelihood::Mining) || (j.closeView && (ui.folio==Folio::Search || ui.folio==Folio::Record)))){
         for(auto& site:m.ores){
             if(!WorldMap::rich(site,j.rules.resources))continue;
             const auto p=project(site.point);
@@ -145,9 +148,9 @@ void Presentation::mapScene(const UI& ui,double amount){
         stroke(rivers_,p,project(river.b),width*growth);
     }
     if(!rivers_.empty())renderer_.composite(riverInk_,rivers_,float(amount*(land?.94:.54)));
-    if(country && !past && j.closeView && j.zone()>=0){
+    if(country && !past && j.closeView && j.filter>=0 && !ui.scenery){
         leaders_.clear();
-        for(const auto& edge:atlas.provinces[j.zone()].boundary){
+        for(const auto& edge:atlas.provinces[j.filter].boundary){
             if(dot(f.center(),edge[0])<.38)continue;
             const auto p=project(edge[0]);
             if(visible(p,156.))stroke(leaders_,p,project(edge[1]),3.9);
@@ -159,7 +162,14 @@ void Presentation::mapScene(const UI& ui,double amount){
         const bool water=way.mode!=Passage::Road;
         const bool bond=way.binds(year);
         if(country && !past && !bond)continue;
-        const double light=past && !bond?.29:culture<0 || sameCulture(way.a) || sameCulture(way.b)?1.:.29;
+        const bool related=sameCulture(way.a) || sameCulture(way.b);
+        const bool preferred=tracing && related &&
+            ((way.mode==Passage::River && j.profile()->type==Livelihood::Canals) ||
+             (way.mode==Passage::Sea && j.profile()->type==Livelihood::Maritime) ||
+             (way.mode==Passage::Road && j.profile()->type==Livelihood::Caravan));
+        const double light=past && !bond?.29:tracing?(preferred?1.:.14):
+            watchingState?(atlas.affiliation[way.a]==j.area || (way.b>=0 && atlas.affiliation[way.b]==j.area)?1.:.21):
+            culture<0 || related?1.:.24;
         for(size_t k=1;k<way.line.size();k++){
             const auto a=way.line[k-1],b=way.line[k];
             if(dot(a,f.center())<.34)continue;
@@ -190,7 +200,7 @@ void Presentation::mapScene(const UI& ui,double amount){
         const auto p=project(v);
         if(visible(p))image(art::Ancient,p.x,p.y-10,52*growth,amount*facing(v)*(land?1.:.72));
     }
-    if(trade)for(size_t i=0;i<atlas.ways.size();i++){
+    if(trade && !past)for(size_t i=0;i<atlas.ways.size();i++){
         const auto& path=atlas.ways[i];
         const bool water=path.mode!=Passage::Road;
         if(path.mode==Passage::Sea){
@@ -223,9 +233,24 @@ void Presentation::mapScene(const UI& ui,double amount){
     }
     // Resolve labels and silhouettes against the same locations. Larger
     // cities hide overlapping hamlets until zoom pulls them apart.
+    if(reveal<.999)for(int i=0;i<int(atlas.towns.size());i++){
+        const auto& t=atlas.towns[i];const auto pop=t.populationAt(j.replay);
+        if(pop<=0 || facing(t.point)<=.01)continue;
+        const auto p=project(t.point);
+        if(!visible(p))continue;
+        const bool member=tracing?ui.supports(i):sameCulture(i);
+        const double light=amount*appear(t)*facing(t.point)*(1.-reveal)*
+            (past || culture<0 || member?1.:tracing?.19:.52);
+        const double pulse=1.+.085*std::sin(time*2.1+i*1.43);
+        const double r=(10.+20.*std::sqrt(std::min(1.,pop/44000.)))*growth;
+        image(art::GoldGlow,p.x,p.y,4.6*r,light*.98);
+        if(member && (tracing || ui.selected>=UI::firstPin || ui.selected>=UI::firstCulture &&
+             ui.selected<UI::firstCulture+Journey::pageSize))image(art::SurveyHalo,p.x,p.y,r*1.86,light*.86);
+        image(art::Spark,p.x,p.y,r*pulse,light);
+    }
     std::vector<Pos> seen;
     seen.reserve(40);
-    for(int pass=0;pass<2;pass++)for(int i=0;i<int(atlas.towns.size());i++){
+    if(reveal>.001)for(int pass=0;pass<2;pass++)for(int i=0;i<int(atlas.towns.size());i++){
         const auto& site=atlas.towns[i];
         const auto v=site.point;
         const auto p=project(v);
@@ -236,10 +261,10 @@ void Presentation::mapScene(const UI& ui,double amount){
         if(pop<=0.)continue;
         const bool seat=past?pop>=24500.:area && area->town==i;
         if(seat!=(pass==0))continue;
-        const auto k=amount*facing(v)*appear(site);
+        const auto k=amount*reveal*facing(v)*appear(site)*(watchingState && group!=j.area?.33:1.);
         if(k<.01)continue;
         const bool capital=past?pop>=44000.:seat && area->people>=39000 && area->towns>=2;
-        if(!capital && std::any_of(seen.begin(),seen.end(),[&](auto other){
+        if(!capital && !(watchingState && group==j.area) && std::any_of(seen.begin(),seen.end(),[&](auto other){
             return std::hypot(p.x-other.x,p.y-other.y)<37*growth;}))continue;
         seen.push_back(p);
         const double size=past?31.+std::sqrt(std::min(1.,pop/60500.))*64.:
@@ -258,7 +283,7 @@ void Presentation::mapScene(const UI& ui,double amount){
             }
         }
         if(!land)image(art::GoldGlow,p.x,p.y-2,(capital?2.7:3.5)*r,alpha*(country?.90:.91));
-        if(!land && (j.closeView?j.area==group:sameCulture(i))){
+        if(!land && area && (j.closeView?j.area==group:sameCulture(i))){
             image(fires[j.closeView?group%4:area->tint],p.x,p.y-r*.17,r*2.3,k*.85);
             image(art::SurveyHalo,p.x,p.y-r*.15,r*1.27,k*.65);
         }
@@ -277,7 +302,23 @@ void Presentation::mapScene(const UI& ui,double amount){
             image(art::IceGlow,x,y,r*(.34+t*.51),k*(.43-.4*t));
         }
     }
-    if(!past && j.site){
+    if(watchingState && !ui.scenery){
+        int n=0;
+        for(const auto& tag:ui.townTags()){
+            ++n;
+            const auto v=atlas.towns[tag.id].point;
+            const auto p=tag.anchor;
+            if(!visible(p) || facing(v)<.1)continue;
+            const int row=n-1-ui.townPage*Journey::pageSize;
+            const auto highlight=tag.selected || (row>=0 && row<Journey::pageSize && ui.selected==UI::firstCulture+row);
+            const auto alpha=amount*reveal*facing(v);
+            if(highlight)image(art::GoldGlow,p.x,p.y-16,175,alpha);
+            image(art::StateSeal[j.seals[j.area]],tag.label.x-20,tag.label.y,45,alpha);
+            put(highlight?art::RegionChosen:art::RegionLabel,tag.label.x+20,tag.label.y,57,40,alpha);
+            mapNumber(n,tag.label.x+20,tag.label.y,alpha);
+        }
+    }
+    if(!past && j.site && !ui.scenery){
         const auto v=j.target();const auto p=project(v);
         const auto alpha=amount*facing(v);
         if(visible(p) && alpha>.01){

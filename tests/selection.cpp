@@ -114,7 +114,12 @@ void checkSelection(const Snapshot& world,int resources,bool verbose){
         require(ui.hit(p)==id,"control can be clicked at drawn location");
         return ui.click(p);
     };
+    auto directory=[&]{
+        if(ui.folio!=Folio::Directory)click(UI::indexButton);
+        require(ui.folio==Folio::Directory,"expand directory");
+    };
     auto row=[&](int index){
+        directory();
         require(index>=0 && index<j.entries(),"valid directory index");
         while(j.pageIndex()<index/Journey::pageSize)click(UI::nextPage);
         while(j.pageIndex()>index/Journey::pageSize)click(UI::prevPage);
@@ -129,12 +134,13 @@ void checkSelection(const Snapshot& world,int resources,bool verbose){
                 j.target()==point && j.site->burden==burden,"continuous descent to same site");
     };
     auto ascend=[&]{
-        const auto point=j.target();const int area=j.area;
+        const auto point=j.departure->point;const auto layer=j.departureLayer;
+        if(ui.folio!=Folio::Map)ui.back();
         ui.back();ui.advance(1.);
-        require(ui.step()==3 && j.directory() && j.target()==point && j.area==area,"return with same site and affiliation");
+        require(ui.step()==3 && j.directory() && j.target()==point && !j.country() && j.layer==layer,"return to original starting point and layer");
     };
     auto freeChoice=[&](Direction point){
-        require(j.mark(point) && j.target()==point && !j.country() && j.origin==-1,"free cursor releases polity");
+        require(j.mark(point) && j.target()==point && !j.country() && j.members.empty(),"free cursor releases polity");
         const auto here=inspect(*world,point,resources);
         require(here && j.site->burden==here->burden && j.culture()==here->civilization &&
             j.zone()==here->province,"free cursor uses local survey");
@@ -176,43 +182,39 @@ void checkSelection(const Snapshot& world,int resources,bool verbose){
                 profile.sea,profile.partners,profile.meanAge);
         }
         require(j.featured==featured && j.listed()==(featured?featured:count),"main list threshold");
-        if(featured && featured<count)click(UI::allTab);
+        directory();if(featured && featured<count)click(UI::allTab);
         require(j.listed()==count && j.target()==prior,"showing minorities leaves pin alone");
         for(int index=0;index<count;index++){
             row(index);
             require(j.rank()==index && j.profile() && !j.country(),"choose culture, not a state");
             const auto& profile=*j.profile();
-            require(!j.place(profile.districts.front()) && ui.optionCount()==0,"state choice reserved for the next scale");
+            require(!j.observe(profile.districts.front()) && ui.optionCount()==0,"state choice reserved for the next scale");
             descend();
             require(!j.byProvince && j.filter<0 && j.districts()==profile.districts && j.zones()==profile.provinces,"show all local seats");
             for(int k=0;k<int(profile.provinces.size());k++){
                 const int id=profile.provinces[k];
                 const auto& z=atlas.provinces[id];
-                auto saved=j.target();click(UI::allTab);
+                auto saved=j.target();directory();click(UI::allTab);
                 require(j.byProvince && j.target()==saved,"list provinces without moving pin");
                 row(k);
-                require(j.filter==id && j.zone()==id && !j.byProvince && !j.country() && j.districts()==z.members,
+                require(j.filter==id && j.target()==saved && !j.byProvince && !j.country() && j.districts()==z.members,
                         "inspect province and restrict list to members");
                 for(int n=0;n<int(z.members.size());n++){
                     row(n);
                     const auto& state=j.areas[z.members[n]];
-                    require(j.country()==&state && j.origin==-1 && j.target()==state.point && j.filter==id,"choose local seat");
-                    const int options=ui.optionCount();
-                    require(options==1+((state.originCount==1 && state.origins[0].point==state.point)?0:state.originCount),"including principal seat");
-                    if(options>1){
-                        click(UI::originField);click(UI::firstOption+1);
-                        require(j.origin==0 && !ui.chooser,"choose approach");
-                        click(UI::originField);ui.back();
-                        require(j.origin==0 && !ui.chooser && j.closeView,"dismiss without leaving map");
-                        for(int t=0;t<state.originCount;t++){
-                            if(t)click(UI::nextOrigin);
-                            const auto& origin=state.origins[t];
-                            require(j.target()==origin.point && j.origin==t && j.area==z.members[n],"all local options");
-                            require(j.site->burden==state.burden+origin.burden,"local difficulty matches inspection");
-                        }
-                        click(UI::nextOrigin);
-                        require(j.origin==-1 && j.target()==state.point,"cycle back to seat");
+                    require(j.country()==&state && j.target()==saved && j.filter==id,"browse state without moving");
+                    require(j.members.size()==size_t(state.towns) && j.members.front()==state.town,"complete group, centre first");
+                    for(const auto member:j.members)require(atlas.affiliation[member]==j.area,"every association reversible");
+                    click(UI::firstCulture+std::min(1,state.towns-1));ui.advance(.85);
+                    require(j.town>=0 && j.target()==saved && j.occupied(atlas.towns[j.town].point),"inspect an occupied settlement");
+                    ui.back();require(j.town<0 && j.country()==&state,"one level up");
+                    for(int t=0;t<ui.optionCount();++t)require(!j.occupied(ui.outskirt(t)->point),"only new land");
+                    if(ui.optionCount()){
+                        click(UI::nearButton);ui.back();
+                        require(!ui.chooser && j.target()==saved && j.area==z.members[n],"cancel an outlying location");
                     }
+                    ui.back();
+                    require(!j.country() && j.target()==saved && ui.folio==Folio::Directory,"back to province");
                 }
                 saved=j.target();click(UI::majorTab);
                 require(!j.byProvince && j.filter<0 && j.target()==saved && j.districts()==profile.districts,"return to complete list");
@@ -222,10 +224,11 @@ void checkSelection(const Snapshot& world,int resources,bool verbose){
             ascend();
         }
         if(featured && featured<count){
-            const auto saved=j.target();click(UI::majorTab);
+            const auto saved=j.target();directory();click(UI::majorTab);
             require(j.listed()==featured && j.listPage==0 && j.target()==saved,"filter without replacing custom selection");
         }
     }else require(!j.entries() && j.rank()<0 && j.geography(),"no invented civilisation when none emerged");
+    if(ui.dock())ui.back();
     freeChoice(prior);
     ui.centerPlace();ui.advance(.75);
     for(int layer=0;layer<3;layer++){
@@ -254,7 +257,7 @@ void checkSelection(const Snapshot& world,int resources,bool verbose){
     const auto region=pins.back().id;
     ui.click(pins.back().label);
     ui.advance(.9);
-    require(j.region.scale>1.25 && j.site->region==region && dot(j.frame().center(),j.site->point)>.999999,
+    require(j.regionFocus==region && j.target()==prior && dot(j.frame().center(),land.regions[region].anchor)>.999999,
         "name click focuses the selected region");
     click(UI::namesButton);require(ui.pins().empty(),"can hide names for precision picking");
     click(UI::namesButton);
@@ -270,7 +273,7 @@ void checkSelection(const Snapshot& world,int resources,bool verbose){
     require(j.closeView && dot(j.frame().center(),point)>.999999,"free province descent");
     const auto second=land.regions[land.priority.back()].anchor;
     require(j.mark(second) && j.site->point==second,"refine up close");
-    ui.back();ui.advance(1.);require(j.site->point==second && !j.country() && j.directory(),"retain precise point");
+    ui.back();ui.advance(1.);require(j.site->point==point && !j.country() && j.directory(),"restore departure on retreat");
     auto offshore=land.priority.end();
     for(auto it=land.priority.begin();it!=land.priority.end();++it){
         const auto at=inspect(*world,land.regions[*it].anchor,resources);
@@ -279,16 +282,23 @@ void checkSelection(const Snapshot& world,int resources,bool verbose){
     require(offshore!=land.priority.end(),"wilderness exists beyond the cultural centres");
     const auto outside=land.regions[*offshore].anchor;
     freeChoice(outside);descend();
+    const auto plan=j.founding();
+    require(plan && plan->point==outside && plan->homeland<0 && plan->craft==j.craft() && plan->supply==j.supply,"independent wilderness plan");
+    click(6);require(ui.confirmed && j.target()==outside,"confirm location without a country");ui.back();
     require(j.culture()<0 && !j.profile() && !j.country() && j.districts()==j.nearby && j.zones()==j.landmarks,
             "same workflow in the wilderness");
     require(!j.landmarks.empty() && j.landmarks.front()==j.site->region,"current physical region listed first");
     for(const auto seat:j.nearby)require(!j.areas[seat].wild(),"no empty tract offered as a polity");
-    click(UI::allTab);row(0);
-    require(!j.country() && j.target()==outside && !j.byProvince && j.filter<0,"inspect local terrain from outside");
+    if(j.nearby.empty()){
+        directory();click(2);require(!ui.rows(),"empty state list beyond settlements");
+        click(UI::reliefButton);require(j.geography() && j.target()==outside,"empty state list leads back to terrain");
+    }
+    require(j.geography() && j.byProvince,"outside begins with landforms");row(0);
+    require(!j.country() && j.target()==outside && j.byProvince && j.regionFocus==j.site->region && j.filter<0,"inspect local terrain from outside");
     if(!j.nearby.empty()){
         const auto state=j.nearby.front();
-        row(0);require(j.area==state && j.country(),"neighbouring seat can be selected");
-        freeChoice(outside);
+        click(2);row(0);require(j.area==state && j.country() && j.target()==outside,"view neighbouring seat from outside");
+        ui.back();
     }
     ascend();
     ui.back();ui.advance(1.3);ui.activate();j.bind(world);ui.advance(2.);

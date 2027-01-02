@@ -36,7 +36,7 @@ bool Presentation::land(UI& ui,bool wait){
 
 Action Presentation::pick(UI& ui,Pos at)const{
     auto& j=ui.trip;
-    if(!ui.onMap() || !ui.canOrbit() || !globe_.ready(j.rules))return Action::None;
+    if(ui.scenery || ui.confirmed || !ui.onMap() || !ui.canOrbit() || !globe_.ready(j.rules))return Action::None;
     if(ui.coversMap(at,layout_.extra()))return Action::None;
     const auto s=j.globe();
     const auto f=j.frame();
@@ -45,21 +45,26 @@ Action Presentation::pick(UI& ui,Pos at)const{
     if(j.closeView && j.showNames && !j.geography() && !j.dragging && !ui.atCursor(at)){
         const auto& atlas=j.atlas();
         const auto size=std::clamp(std::sqrt(s.scale/1540.),.73,1.41);
+        for(const auto& badge:ui.townTags())
+            if(dot(atlas.towns[badge.id].point,f.center())>.38 &&
+               std::abs(at.x-badge.label.x)<47. && std::abs(at.y-badge.label.y)<21.)
+                return ui.browseTown(j.area,badge.id);
         double best=23.*size;
         int picked=-1;
         for(int i=0;i<int(atlas.towns.size());i++){
             const auto t=atlas.towns[i].point;
             if(dot(t,f.center())<.38)continue;
-            const double distance=std::hypot(at.x-s.x-s.scale*dot(t,f.right()),
-                                             at.y-s.y+s.scale*dot(t,f.up())+13.*size);
-            if(distance<best){picked=atlas.affiliation[i];best=distance;}
+            const double dx=at.x-s.x-s.scale*dot(t,f.right());
+            const double dy=at.y-s.y+s.scale*dot(t,f.up());
+            if(atlas.affiliation[i]<0)continue;
+            const auto& district=j.areas[atlas.affiliation[i]];
+            const auto radius=district.town==i?(district.towns>=2 && district.people>=39000?46.:32.):21.;
+            const double distance=std::hypot(dx,dy+radius*.65*size)*23./radius;
+            if(distance<best){picked=i;best=distance;}
         }
-        if(picked>=0)return ui.changeArea(picked,true);
+        if(picked>=0)return ui.browseTown(atlas.affiliation[picked],picked);
     }
-    if(!j.mark(*p))return Action::None;
-    // A free pick never shifts the map under the mouse.
-    j.glide=1.;ui.selected=6;
-    return Action::Accept;
+    return ui.markSite(*p);
 }
 
 void Presentation::fragments(const Journey& j,bool near,double opacity){
@@ -142,9 +147,14 @@ void Presentation::sky(const UI& ui,bool wait){
     fragments(j,true,scatter);
     // The physical cursor changes scale before the UI hands over. Keep the
     // outgoing panel in its own layout until it has faded, in either direction.
+    if(ui.onMap() && ui.scenery){controls(ui);return;}
     if(ui.onMap() && j.closeView!=(j.dive>=.5)){
         UI prior=ui;
         prior.trip.closeView=j.dive>=.5;
+        if(!prior.trip.closeView && j.departure){
+            prior.trip.layer=j.departureLayer;
+            prior.trip.showNames=j.departureNames;
+        }
         prior.show(prior.trip.closeView?Screen::Provinces:Screen::Rivers,6);
         controls(prior);headline(prior);
     }else{
@@ -245,7 +255,7 @@ void Presentation::controls(const UI& ui){
         if(mineral)for(auto& site:map.ores)
             if(WorldMap::rich(site,r.resources))pin(site,15+5*site.strength,.97*a,true);
         if(d>0){cartography(j,d);mapScene(ui,d);}
-        if(d>.001 && j.geography()){
+        if(d>.001 && j.geography() && !ui.scenery){
             const double phase=j.closeView?smooth(.48,.98,j.dive):1.-smooth(.0,.46,j.dive);
             if(phase>.001)terrainNames(ui,d*phase);
         }
@@ -259,9 +269,9 @@ void Presentation::controls(const UI& ui){
     // and the lit limb at maximum zoom. Shade the map before the lettering.
     const double header=smooth(3.01,3.96,j.emerge());
     const double contrast=std::max(smooth(1.,1.22,j.orbit.scale),smooth(.0,.36,j.flight));
-    put(art::OrbitShade,960,112.-top,w+2,226,header*mix(.41,1.,contrast));
+    if(!ui.scenery)put(art::OrbitShade,960,112.-top,w+2,226,header*mix(.41,1.,contrast));
     if(d>.001){
-        mapControls(ui,d);
+        if(!ui.scenery)mapControls(ui,d);
         return;
     }
     if(j.labels()<.001)return;
